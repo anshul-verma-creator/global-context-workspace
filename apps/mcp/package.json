@@ -12,6 +12,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src --max-warnings 143",
     "start": "node dist/http.js",
     "start:http": "node dist/http.js",
     "start:stdio": "node dist/cli.js",

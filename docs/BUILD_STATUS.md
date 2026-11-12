@@ -80,3 +80,23 @@ Every component, service, protocol, security control, and integration specified 
 - **Phase 28 (Security Audit & Controls)**: Verified high-entropy secret detection (AWS, OpenAI, Slack, PEM keys), path exclusions (`.env`, `.pem`, `.ssh`), HMAC signature verification, device revocation, strict cross-repository isolation, and provenance tracking.
 - **Phase 29 (Production Packaging)**: Production multi-stage Dockerfile (`apps/server/Dockerfile`), Docker Compose with `pgvector/pgvector:pg16` and Redis AOF persistence, atomic snapshot and restore tooling (`scripts/backup-manager.ts`, `backup.sh`, `restore.sh`), `.env.production.example`, and comprehensive `docs/DEPLOYMENT.md`.
 - **Phase 30 (Final Acceptance)**: Verified full pipeline chain from Global Workspace -> isolated repositories -> capsules -> sessions -> local capture -> realtime sync -> live shared state -> conflict detection -> context objects -> layered retrieval -> minimum-context compiler -> Steno -> AI/IDE interaction.
+
+## Lint debt
+
+`pnpm lint` runs ESLint with `--max-warnings` set to each package's current warning count, so the count can only go down. Rules that had violations are set to `warn` in `eslint.config.mjs`; all other rules stay at `error`.
+
+| Package | Warnings |
+|---|---|
+| apps/mcp | 143 |
+| apps/server | 57 |
+| apps/vscode-extension | 34 |
+| packages/runtime | 51 |
+| packages/events | 18 |
+| packages/security | 12 |
+| packages/database | 11 |
+| packages/steno | 11 |
+| packages/shared | 9 |
+| packages/retrieval | 9 |
+| packages/protocol | 6 |
+| packages/context-compiler | 1 |
+| **Total** | **362** |

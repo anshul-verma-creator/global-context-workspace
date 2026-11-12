@@ -23,3 +23,4 @@ export * from './handoffs.js';
 export * from './repo-identity.js';
 export * from './agent-identity.js';
 export * from './conflict-engine.js';
+export * from './context-writer.js';

@@ -1,0 +1,148 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export interface RepoIdentity {
+  /** 'git:github.com/acme/app' | 'local:<16 hex>' | 'dir:<16 hex>' | env/file value verbatim */
+  repositoryId: string;
+  /** Worktree top level, or cwd when not in git. */
+  rootPath: string;
+  source: 'env' | 'file' | 'remote' | 'git-local' | 'directory';
+  /** Canonical form, no credentials. */
+  remoteUrl?: string;
+  branch?: string;
+}
+
+const CONFIG_FILE = '.context-workspace.json';
+
+function sha16(value: string): string {
+  return createHash('sha256').update(value).digest('hex').slice(0, 16);
+}
+
+function runGit(cwd: string, args: string[]): string | undefined {
+  try {
+    const out = execFileSync('git', args, {
+      cwd,
+      timeout: 3000,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return out.toString('utf8').trim();
+  } catch {
+    return undefined;
+  }
+}
+
+function realpath(p: string): string {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+/** `host/path`, lower-cased, without scheme, credentials, port, `.git` or trailing `/`. Never throws. */
+export function canonicalizeRemoteUrl(url: string): string {
+  const trimmed = url.trim();
+  let host: string | undefined;
+  let repoPath: string | undefined;
+
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    try {
+      const u = new URL(trimmed);
+      host = u.hostname;
+      repoPath = u.pathname;
+    } catch {
+      // fall through to the unparseable fallback
+    }
+  } else {
+    const scp = /^(?:[^@/:]+@)?([^@/:]+):([^@]+)$/.exec(trimmed);
+    if (scp?.[1] !== undefined && scp[2] !== undefined) {
+      host = scp[1];
+      repoPath = scp[2];
+    }
+  }
+
+  if (host !== undefined && host !== '' && repoPath !== undefined) {
+    const cleanPath = repoPath
+      .replace(/^\/+/, '')
+      .replace(/\/+$/, '')
+      .replace(/\.git$/i, '')
+      .replace(/\/+$/, '');
+    return `${host}/${cleanPath}`.toLowerCase();
+  }
+  return trimmed.replace(/^[^@/]*@/, '').toLowerCase();
+}
+
+function readFileId(rootPath: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(path.join(rootPath, CONFIG_FILE), 'utf8'));
+    if (typeof parsed === 'object' && parsed !== null) {
+      const id = (parsed as Record<string, unknown>)['repositoryId'];
+      if (typeof id === 'string' && id.length > 0) return id;
+    }
+  } catch {
+    // unreadable or malformed: ignore
+  }
+  return undefined;
+}
+
+function findRemote(cwd: string): string | undefined {
+  const names = (runGit(cwd, ['remote']) ?? '')
+    .split(/\r?\n/)
+    .map((n) => n.trim())
+    .filter(Boolean)
+    .sort();
+  const name = names.includes('origin') ? 'origin' : names[0];
+  if (name === undefined) return undefined;
+  const raw = runGit(cwd, ['remote', 'get-url', name]);
+  return raw !== undefined && raw !== '' ? canonicalizeRemoteUrl(raw) : undefined;
+}
+
+export function resolveRepoIdentity(cwd: string, env: NodeJS.ProcessEnv = process.env): RepoIdentity {
+  const topLevel = runGit(cwd, ['rev-parse', '--show-toplevel']);
+  const inGit = topLevel !== undefined && topLevel.length > 0;
+  const rootPath = inGit ? realpath(path.resolve(cwd, topLevel)) : realpath(cwd);
+
+  const base: { rootPath: string; remoteUrl?: string; branch?: string } = { rootPath };
+  if (inGit) {
+    const remote = findRemote(cwd);
+    if (remote !== undefined) base.remoteUrl = remote;
+    const branch = runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']);
+    if (branch !== undefined && branch !== '' && branch !== 'HEAD') base.branch = branch;
+  }
+
+  const envId = env['CONTEXT_REPOSITORY_ID'];
+  if (envId !== undefined && envId !== '') return { ...base, repositoryId: envId, source: 'env' };
+
+  const fileId = readFileId(rootPath);
+  if (fileId !== undefined) return { ...base, repositoryId: fileId, source: 'file' };
+
+  if (base.remoteUrl !== undefined) return { ...base, repositoryId: `git:${base.remoteUrl}`, source: 'remote' };
+
+  if (inGit) {
+    const common = runGit(cwd, ['rev-parse', '--git-common-dir']);
+    if (common !== undefined && common !== '') {
+      return {
+        ...base,
+        repositoryId: `local:${sha16(realpath(path.resolve(cwd, common)))}`,
+        source: 'git-local',
+      };
+    }
+  }
+
+  return { ...base, repositoryId: `dir:${sha16(realpath(cwd))}`, source: 'directory' };
+}
+
+/** CONTEXT_HOME ?? RUNTIME_DATA_DIR ?? ~/.context-runtime */
+export function resolveContextHome(env: NodeJS.ProcessEnv = process.env): string {
+  const pick = (v: string | undefined): string | undefined => (v !== undefined && v !== '' ? v : undefined);
+  return pick(env['CONTEXT_HOME']) ?? pick(env['RUNTIME_DATA_DIR']) ?? path.join(os.homedir(), '.context-runtime');
+}
+
+/** `<home>/repos/<first 16 hex of sha256(repositoryId)>` */
+export function repoStorageDir(contextHome: string, repositoryId: string): string {
+  return path.join(contextHome, 'repos', sha16(repositoryId));
+}

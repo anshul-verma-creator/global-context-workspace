@@ -90,7 +90,7 @@ export function resourceKey(normalized: string): string {
 
 function contains(container: string, inner: string): boolean {
   if (container === '.') {
-    return !isAbsolute(inner);
+    return true;
   }
   return inner.startsWith(`${container}/`);
 }

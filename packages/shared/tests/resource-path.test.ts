@@ -74,4 +74,11 @@ describe('relateResources', () => {
     expect(relateResources('.', N)).toBe('descendant');
     expect(relateResources('.', '.')).toBe('same');
   });
+
+  it('treats the repo root as an ancestor of absolute paths too', () => {
+    expect(relateResources('/work/repo/src/x.ts', '.')).toBe('ancestor');
+    expect(relateResources('.', '/work/repo/src/x.ts')).toBe('descendant');
+    expect(relateResources('c:/elsewhere/y.ts', '.')).toBe('ancestor');
+    expect(relateResources('.', 'c:/elsewhere/y.ts')).toBe('descendant');
+  });
 });

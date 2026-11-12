@@ -21,3 +21,4 @@ export * from './sync-client.js';
 export * from './placeholders.js';
 export * from './handoffs.js';
 export * from './repo-identity.js';
+export * from './agent-identity.js';

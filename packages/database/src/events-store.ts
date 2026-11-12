@@ -160,41 +160,48 @@ export class EventsStore {
 
   /**
    * Idempotent upsert — inserts if not exists, ignores if already present.
-   * Returns true if inserted, false if duplicate.
+   * Returns true if inserted, false only if the event_id already exists.
+   * Any other failure (e.g. a missing NOT NULL identity column) throws StorageError.
    */
   insertIdempotent(event: ContextEvent): boolean {
     const payloadStr = JSON.stringify(event.payload);
     const hash = contentHash(payloadStr);
 
     const stmt = this.db.prepare(`
-      INSERT OR IGNORE INTO events (
+      INSERT INTO events (
         event_id, repository_id, capsule_id, session_id,
         type, source, client_sequence, server_sequence,
         timestamp, raw_ref, payload_hash, payload,
         visibility, synced,
         workspace_id, user_id, device_id, agent_id
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+      ON CONFLICT(event_id) DO NOTHING
     `);
 
-    const result = stmt.run(
-      event.eventId,
-      event.repositoryId,
-      event.capsuleId ?? null,
-      event.sessionId ?? null,
-      event.type,
-      event.source,
-      event.clientSequence,
-      event.serverSequence ?? null,
-      event.timestamp,
-      null,
-      hash,
-      payloadStr,
-      event.visibility,
-      event.workspaceId,
-      event.userId,
-      event.deviceId,
-      event.agentId ?? null,
-    );
+    let result: Database.RunResult;
+    try {
+      result = stmt.run(
+        event.eventId,
+        event.repositoryId,
+        event.capsuleId ?? null,
+        event.sessionId ?? null,
+        event.type,
+        event.source,
+        event.clientSequence,
+        event.serverSequence ?? null,
+        event.timestamp,
+        null,
+        hash,
+        payloadStr,
+        event.visibility,
+        event.workspaceId,
+        event.userId,
+        event.deviceId,
+        event.agentId ?? null,
+      );
+    } catch (e) {
+      throw new StorageError(`Failed to insert event: ${String(e)}`, e instanceof Error ? e : undefined);
+    }
 
     return result.changes > 0;
   }

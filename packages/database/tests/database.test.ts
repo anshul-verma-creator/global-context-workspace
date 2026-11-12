@@ -8,7 +8,7 @@ import { EventsStore } from '../src/events-store.js';
 import { OutboxStore, computeNextRetryAt } from '../src/outbox-store.js';
 import { ContextObjectsStore } from '../src/context-objects-store.js';
 import { RelationsStore } from '../src/relations-store.js';
-import { DuplicateEventError } from '@context-workspace/shared';
+import { DuplicateEventError, StorageError } from '@context-workspace/shared';
 import type { ContextEvent } from '@context-workspace/protocol';
 import { EventTypes, EventVisibility, EventSources, PROTOCOL_VERSION } from '@context-workspace/protocol';
 import path from 'node:path';
@@ -285,6 +285,20 @@ describe('EventsStore', () => {
     const got = store.getById(idem.eventId);
     expect(got).toMatchObject({ userId: 'u2', deviceId: 'd2', workspaceId: 'w2' });
     expect(got?.agentId).toBeUndefined();
+  });
+
+  it('insertIdempotent throws StorageError and stores nothing when a NOT NULL column is missing', () => {
+    const { userId: _omitted, ...rest } = makeEvent();
+    const bad = rest as unknown as ContextEvent;
+    expect(() => store.insertIdempotent(bad)).toThrow(StorageError);
+    expect(store.getById(bad.eventId)).toBeUndefined();
+  });
+
+  it('insertIdempotent returns true then false for the same event and keeps one row', () => {
+    const event = makeEvent({ repositoryId: 'repo_dup' });
+    expect(store.insertIdempotent(event)).toBe(true);
+    expect(store.insertIdempotent(event)).toBe(false);
+    expect(store.countByRepository('repo_dup')).toBe(1);
   });
 
   it('insertIdempotent returns false on duplicate', () => {

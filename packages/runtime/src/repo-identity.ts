@@ -73,7 +73,12 @@ export function canonicalizeRemoteUrl(url: string): string {
       .replace(/\/+$/, '');
     return `${host}/${cleanPath}`.toLowerCase();
   }
-  return trimmed.replace(/^[^@/]*@/, '').toLowerCase();
+  // Unparseable: drop the scheme and everything up to the LAST '@' (userinfo may contain '/').
+  // Losing part of a malformed path is acceptable; keeping a secret is not.
+  return trimmed
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    .replace(/^.*@/s, '')
+    .toLowerCase();
 }
 
 function readFileId(rootPath: string): string | undefined {

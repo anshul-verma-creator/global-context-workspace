@@ -45,6 +45,15 @@ describe('canonicalizeRemoteUrl', () => {
     expect(canonicalizeRemoteUrl(url)).toBe('github.com/acme/app');
   });
 
+  it.each([
+    'https://user:tok3n@bad host/acme/app',
+    'https://user:tok3n@github.com:99999/acme/app',
+    'https://user:pa/ss@github.com/a/b',
+  ])('drops scheme and credentials from malformed %j', (url) => {
+    const out = canonicalizeRemoteUrl(url);
+    expect(out).not.toMatch(/tok3n|pa\/ss|user:|@|^https?:\/\//);
+  });
+
   it('never throws and strips credentials from unparseable input', () => {
     expect(canonicalizeRemoteUrl('  Weird:Pass@Thing  ')).toBe('thing');
   });
@@ -126,6 +135,19 @@ describe('resolveRepoIdentity', () => {
     git(r, ['remote', 'add', 'zeta', 'https://example.com/z/z.git']);
     git(r, ['remote', 'add', 'alpha', 'https://example.com/a/a.git']);
     expect(resolveRepoIdentity(r, {}).repositoryId).toBe('git:example.com/a/a');
+  });
+
+  it.each([
+    'https://user:tok3n@bad host/acme/app',
+    'https://user:tok3n@github.com:99999/acme/app',
+    'https://user:pa/ss@github.com/a/b',
+  ])('never keeps credentials from a malformed origin %j', (url) => {
+    const r = makeRepo(url);
+    const id = resolveRepoIdentity(r, {});
+    expect(id.source).toBe('remote');
+    for (const v of [id.repositoryId, id.remoteUrl ?? '']) {
+      expect(v).not.toMatch(/tok3n|pa\/ss|user:|@|https?:\/\//);
+    }
   });
 
   it('omits branch when HEAD is detached', () => {

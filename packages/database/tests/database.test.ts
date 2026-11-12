@@ -432,6 +432,45 @@ describe('ContextObjectsStore', () => {
     fs.rmSync(tmpDir, { recursive: true });
   });
 
+  it('repository-visible objects are listed for another capsule; capsule-visible are not', () => {
+    const make = (o: { capsuleId: string; visibility: 'repository' | 'capsule'; id: string }): void => {
+      store.create(
+        {
+          repositoryId: 'repo_1',
+          capsuleId: o.capsuleId,
+          type: 'DECISION',
+          scope: 'repository',
+          status: 'active',
+          authority: 'agent_explicit',
+          visibility: o.visibility,
+          provenance: { sourceEventIds: [] },
+          content: { kind: 'decision', description: 'd', requiresConfirmation: false },
+        },
+        o.id,
+      );
+    };
+    make({ capsuleId: 'capA', visibility: 'repository', id: 'shared' });
+    make({ capsuleId: 'capA', visibility: 'capsule', id: 'private' });
+    const ids = store.list({ repositoryId: 'repo_1', capsuleId: 'capB' }).map((o) => o.id);
+    expect(ids).toContain('shared');
+    expect(ids).not.toContain('private');
+  });
+
+  it('updatedAfter filters on updated_at', () => {
+    const o = store.create({
+      repositoryId: 'repo_1',
+      type: 'DECISION',
+      scope: 'repository',
+      status: 'active',
+      authority: 'agent_explicit',
+      visibility: 'repository',
+      provenance: { sourceEventIds: [] },
+      content: { kind: 'decision', description: 'd', requiresConfirmation: false },
+    });
+    expect(store.list({ repositoryId: 'repo_1', updatedAfter: o.updatedAt }).map((x) => x.id)).toEqual([]);
+    expect(store.list({ repositoryId: 'repo_1', updatedAfter: o.updatedAt - 1 }).map((x) => x.id)).toEqual([o.id]);
+  });
+
   it('creates and retrieves a DECISION object', () => {
     const obj = store.create({
       repositoryId: 'repo_1',

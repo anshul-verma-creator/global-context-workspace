@@ -21,6 +21,10 @@ function makeEvent(repoId: string, id: string, seq: number): ContextEvent {
     source: 'agent',
     visibility: 'repository',
     repositoryId: repoId,
+    workspaceId: 'ws_1',
+    userId: 'user_1',
+    deviceId: 'device_1',
+    agentId: 'agent_a',
     clientSequence: seq,
     timestamp: 1000 + seq,
     payload: { note: `Action ${seq}` },
@@ -164,6 +168,13 @@ describe('Phase 8 — Offline Synchronization', () => {
     expect(serverEvents.has(ev1.eventId)).toBe(true);
     expect(serverEvents.has(ev2.eventId)).toBe(true);
     expect(serverEvents.has(ev3.eventId)).toBe(true);
+    // The synced event carries the real identity, not placeholder defaults
+    expect(serverEvents.get(ev1.eventId)).toMatchObject({
+      workspaceId: 'ws_1',
+      userId: 'user_1',
+      deviceId: 'device_1',
+      agentId: 'agent_a',
+    });
 
     // Outbox is now drained (0 pending)
     expect(outboxStore.countPending()).toBe(0);
@@ -191,6 +202,9 @@ describe('Phase 8 — Offline Synchronization', () => {
       source: 'agent',
       visibility: 'repository',
       repositoryId: repoId,
+      workspaceId: 'ws_remote',
+      userId: 'user_remote',
+      deviceId: 'device_remote',
       clientSequence: 10,
       timestamp: 5000,
       payload: { decision: 'Adopt PostgreSQL 16' },
@@ -209,6 +223,11 @@ describe('Phase 8 — Offline Synchronization', () => {
     const stored = eventStore.getById(remoteEvent.eventId);
     expect(stored).toBeDefined();
     expect(stored?.type).toBe('decision:recorded');
+    expect(stored).toMatchObject({
+      workspaceId: 'ws_remote',
+      userId: 'user_remote',
+      deviceId: 'device_remote',
+    });
 
     // Reconciling again does not duplicate or fail
     const secondReconcile = await synchronizer.reconcile(repoId, 0);

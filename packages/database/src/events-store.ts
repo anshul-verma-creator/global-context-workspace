@@ -12,7 +12,11 @@ import { contentHash } from '@context-workspace/shared';
  */
 export interface StoredEvent {
   eventId: string;
+  workspaceId: string;
   repositoryId: string;
+  userId: string;
+  deviceId: string;
+  agentId?: string;
   capsuleId?: string;
   sessionId?: string;
   type: string;
@@ -51,12 +55,20 @@ interface EventRow {
   chunk_id: string | null;
   chunk_offset: number | null;
   chunk_length: number | null;
+  workspace_id: string;
+  user_id: string;
+  device_id: string;
+  agent_id: string | null;
 }
 
 function rowToStoredEvent(row: EventRow): StoredEvent {
   return {
     eventId: row.event_id,
+    workspaceId: row.workspace_id,
     repositoryId: row.repository_id,
+    userId: row.user_id,
+    deviceId: row.device_id,
+    ...(row.agent_id !== null ? { agentId: row.agent_id } : {}),
     ...(row.capsule_id !== null ? { capsuleId: row.capsule_id } : {}),
     ...(row.session_id !== null ? { sessionId: row.session_id } : {}),
     type: row.type,
@@ -108,8 +120,9 @@ export class EventsStore {
           event_id, repository_id, capsule_id, session_id,
           type, source, client_sequence, server_sequence,
           timestamp, raw_ref, payload_hash, payload,
-          visibility, synced, chunk_id, chunk_offset, chunk_length
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+          visibility, synced, chunk_id, chunk_offset, chunk_length,
+          workspace_id, user_id, device_id, agent_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
       `);
 
       stmt.run(
@@ -129,6 +142,10 @@ export class EventsStore {
         options?.chunkId ?? null,
         options?.chunkOffset ?? null,
         options?.chunkLength ?? null,
+        event.workspaceId,
+        event.userId,
+        event.deviceId,
+        event.agentId ?? null,
       );
     } catch (e) {
       // SQLite UNIQUE constraint violation
@@ -154,8 +171,9 @@ export class EventsStore {
         event_id, repository_id, capsule_id, session_id,
         type, source, client_sequence, server_sequence,
         timestamp, raw_ref, payload_hash, payload,
-        visibility, synced
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        visibility, synced,
+        workspace_id, user_id, device_id, agent_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
     `);
 
     const result = stmt.run(
@@ -172,6 +190,10 @@ export class EventsStore {
       hash,
       payloadStr,
       event.visibility,
+      event.workspaceId,
+      event.userId,
+      event.deviceId,
+      event.agentId ?? null,
     );
 
     return result.changes > 0;

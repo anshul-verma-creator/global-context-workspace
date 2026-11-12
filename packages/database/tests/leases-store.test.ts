@@ -1,0 +1,108 @@
+import { describe, it, expect } from 'vitest';
+import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
+import { resourceKey } from '@context-workspace/shared';
+import { LocalDb } from '../src/local-db.js';
+import {
+  LeasesStore,
+  LEASE_MIN_TTL_MS,
+  LEASE_MAX_TTL_MS,
+  type LeaseRequest,
+  type LocalLease,
+} from '../src/leases-store.js';
+
+function tmpFile(): string {
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-lease-test-')), 'test.db');
+}
+function open(): LocalDb {
+  return new LocalDb({ dbPath: tmpFile() });
+}
+function req(over: Partial<LeaseRequest> = {}): LeaseRequest {
+  return {
+    repositoryId: 'r1',
+    resource: 'src/a.ts',
+    sessionId: 's1',
+    agentId: 'a1',
+    holderLabel: 'A',
+    ttlMs: 60_000,
+    now: 1_000,
+    ...over,
+  };
+}
+const sameKey = (r: LeaseRequest) => (others: LocalLease[]) =>
+  others.filter((l) => l.resourceKey === resourceKey(r.resource));
+
+describe('LeasesStore', () => {
+  it('grants, then blocks another session on the same key', () => {
+    const s = new LeasesStore(open().db);
+    expect(s.acquire(req(), sameKey(req())).granted).toBe(true);
+    const b = req({ sessionId: 's2', holderLabel: 'B' });
+    const out = s.acquire(b, sameKey(b));
+    expect(out.granted).toBe(false);
+    if (!out.granted) expect(out.blockers.map((l) => l.sessionId)).toEqual(['s1']);
+  });
+  it('the same session re-acquiring renews instead of duplicating', () => {
+    const s = new LeasesStore(open().db);
+    s.acquire(req(), sameKey(req()));
+    const again = s.acquire(req({ now: 5_000 }), sameKey(req()));
+    expect(again).toMatchObject({ granted: true, renewed: true });
+    expect(s.listActive('r1', 5_000)).toHaveLength(1);
+    expect(s.listActive('r1', 5_000)[0]!.expiresAt).toBe(65_000);
+  });
+  it('expired lease is not a blocker', () => {
+    const s = new LeasesStore(open().db);
+    s.acquire(req(), sameKey(req())); // expires at 61_000
+    const b = req({ sessionId: 's2', now: 61_001 });
+    expect(s.acquire(b, sameKey(b)).granted).toBe(true);
+  });
+  it('clamps ttl to the allowed range', () => {
+    const s = new LeasesStore(open().db);
+    const out = s.acquire(req({ ttlMs: 1 }), () => []);
+    expect(out.granted).toBe(true);
+    if (out.granted) expect(out.lease.expiresAt).toBe(1_000 + LEASE_MIN_TTL_MS);
+    const big = s.acquire(req({ resource: 'b.ts', ttlMs: 9e9 }), () => []);
+    expect(big.granted).toBe(true);
+    if (big.granted) expect(big.lease.expiresAt).toBe(1_000 + LEASE_MAX_TTL_MS);
+  });
+  it("release only touches the caller's leases", () => {
+    const s = new LeasesStore(open().db);
+    s.acquire(req(), () => []);
+    expect(s.release('r1', 's2', 2_000)).toHaveLength(0);
+    expect(s.release('r1', 's1', 2_000)).toHaveLength(1);
+    expect(s.listActive('r1', 2_000)).toHaveLength(0);
+  });
+  it('release with a resource releases only that resource', () => {
+    const s = new LeasesStore(open().db);
+    s.acquire(req(), () => []);
+    s.acquire(req({ resource: 'b.ts' }), () => []);
+    expect(s.release('r1', 's1', 2_000, 'SRC/A.ts')).toHaveLength(1);
+    expect(s.listActive('r1', 2_000).map((l) => l.resource)).toEqual(['b.ts']);
+  });
+  it('touchSession extends every active lease of that session by its own ttl', () => {
+    const s = new LeasesStore(open().db);
+    s.acquire(req(), () => []);
+    s.acquire(req({ resource: 'b.ts', ttlMs: 20_000 }), () => []);
+    expect(s.touchSession('r1', 's1', 30_000)).toBe(2);
+    expect(s.listActive('r1', 30_000).map((l) => l.expiresAt).sort()).toEqual([50_000, 90_000]);
+  });
+  it('leases are scoped to their repository', () => {
+    const s = new LeasesStore(open().db);
+    s.acquire(req(), () => []);
+    expect(s.listActive('r2', 1_000)).toHaveLength(0);
+  });
+  it('two connections race: exactly one wins', () => {
+    const file = tmpFile();
+    const a = new LeasesStore(new LocalDb({ dbPath: file }).db);
+    const b = new LeasesStore(new LocalDb({ dbPath: file }).db);
+    let wins = 0;
+    for (let i = 0; i < 50; i++) {
+      const r = `f${i}.ts`;
+      const ra = req({ resource: r, sessionId: 'sa' });
+      const rb = req({ resource: r, sessionId: 'sb' });
+      if (a.acquire(ra, sameKey(ra)).granted) wins++;
+      if (b.acquire(rb, sameKey(rb)).granted) wins++;
+    }
+    expect(wins).toBe(50);
+  });
+});

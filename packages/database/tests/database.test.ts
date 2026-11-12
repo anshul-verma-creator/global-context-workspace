@@ -44,7 +44,7 @@ describe('LocalDb', () => {
     const { db, tmpDir } = makeTmpDb();
     try {
       const version = getSchemaVersion(db.db);
-      expect(version).toBeGreaterThan(0);
+      expect(version).toBe(11);
     } finally {
       db.close();
       fs.rmSync(tmpDir, { recursive: true });
@@ -269,6 +269,22 @@ describe('EventsStore', () => {
     const event = makeEvent();
     store.insert(event);
     expect(() => store.insert(event)).toThrow(DuplicateEventError);
+  });
+
+  it('round-trips workspace, user, device and agent identity', () => {
+    const event = makeEvent({ userId: 'u', deviceId: 'd', agentId: 'a', workspaceId: 'w' });
+    store.insert(event);
+    expect(store.getById(event.eventId)).toMatchObject({
+      userId: 'u',
+      deviceId: 'd',
+      agentId: 'a',
+      workspaceId: 'w',
+    });
+    const idem = makeEvent({ userId: 'u2', deviceId: 'd2', workspaceId: 'w2' });
+    store.insertIdempotent(idem);
+    const got = store.getById(idem.eventId);
+    expect(got).toMatchObject({ userId: 'u2', deviceId: 'd2', workspaceId: 'w2' });
+    expect(got?.agentId).toBeUndefined();
   });
 
   it('insertIdempotent returns false on duplicate', () => {

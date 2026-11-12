@@ -240,6 +240,44 @@ const MIGRATIONS: Migration[] = [
         ON chunk_registry(repository_id, created_at);
     `,
   },
+  {
+    version: 10,
+    description: 'Create leases table',
+    up: `
+      CREATE TABLE IF NOT EXISTS leases (
+        id TEXT PRIMARY KEY,
+        repository_id TEXT NOT NULL,
+        resource TEXT NOT NULL,
+        resource_key TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        holder_label TEXT NOT NULL,
+        reason TEXT,
+        branch TEXT,
+        granted_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        ttl_ms INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        ended_at INTEGER
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_leases_repo_status
+        ON leases(repository_id, status, expires_at);
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_leases_active_unique
+        ON leases(repository_id, resource_key, session_id) WHERE status = 'active';
+    `,
+  },
+  {
+    version: 11,
+    description: 'Add identity columns to events',
+    up: `
+      ALTER TABLE events ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'local';
+      ALTER TABLE events ADD COLUMN user_id TEXT NOT NULL DEFAULT 'unknown';
+      ALTER TABLE events ADD COLUMN device_id TEXT NOT NULL DEFAULT 'unknown';
+      ALTER TABLE events ADD COLUMN agent_id TEXT;
+    `,
+  },
 ];
 
 /**

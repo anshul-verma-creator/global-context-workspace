@@ -8,9 +8,10 @@ export function storedEventToContextEvent(stored: StoredEvent): ContextEvent {
   return {
     eventId: stored.eventId,
     protocolVersion: 1,
-    workspaceId: 'ws_default',
-    userId: 'user_default',
-    deviceId: 'device_default',
+    workspaceId: stored.workspaceId,
+    userId: stored.userId,
+    deviceId: stored.deviceId,
+    ...(stored.agentId !== undefined ? { agentId: stored.agentId } : {}),
     type: stored.type as any,
     source: stored.source as any,
     visibility: stored.visibility as any,

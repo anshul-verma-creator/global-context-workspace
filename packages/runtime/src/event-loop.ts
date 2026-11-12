@@ -27,7 +27,7 @@ export interface EventLoopOptions {
  * Pipeline per spec §5 (Workflow):
  *   adapter event → secret filter → deduplicate → SQLite store → outbox
  *
- * Deduplication uses EventsStore.insertIdempotent() which does INSERT OR IGNORE,
+ * Deduplication uses EventsStore.insertIdempotent() which ignores only a duplicate event id,
  * so duplicate detection is handled atomically in SQLite — no separate cache needed.
  * Blocked events (secrets / excluded paths) are logged but never stored.
  * Redacted events are stored with redactions applied.
@@ -67,7 +67,7 @@ export class EventLoop {
 
     const processedEvent = pipelineResult.event;
 
-    // Stage 2+3: Atomic deduplicated insert (INSERT OR IGNORE) + outbox enqueue
+    // Stage 2+3: Atomic deduplicated insert (ignores only a duplicate event id) + outbox enqueue
     try {
       const inserted = this.eventStore.insertIdempotent(processedEvent);
 

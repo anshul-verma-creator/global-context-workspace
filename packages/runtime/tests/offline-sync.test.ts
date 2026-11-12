@@ -233,4 +233,29 @@ describe('Phase 8 — Offline Synchronization', () => {
     const secondReconcile = await synchronizer.reconcile(repoId, 0);
     expect(secondReconcile.newlyInserted).toBe(0);
   });
+
+  it('reconcile skips and counts a malformed remote event without aborting the batch', async () => {
+    const base = {
+      protocolVersion: '1.0.0',
+      type: 'decision:recorded',
+      source: 'agent',
+      visibility: 'repository',
+      repositoryId: repoId,
+      workspaceId: 'ws_remote',
+      deviceId: 'device_remote',
+      payload: { decision: 'x' },
+    };
+    const good1 = { ...base, eventId: 'evt-rem-1', userId: 'user_remote', clientSequence: 1, timestamp: 6001 };
+    const bad = { ...base, eventId: 'evt-rem-2', clientSequence: 2, timestamp: 6002 };
+    const good3 = { ...base, eventId: 'evt-rem-3', userId: 'user_remote', clientSequence: 3, timestamp: 6003 };
+    for (const ev of [good1, bad, good3]) {
+      serverEvents.set(ev.eventId, ev as unknown as ContextEvent);
+    }
+
+    const result = await synchronizer.reconcile(repoId, 6000);
+    expect(result).toEqual({ fetched: 3, newlyInserted: 2, rejected: 1 });
+    expect(eventStore.getById('evt-rem-1')).toBeDefined();
+    expect(eventStore.getById('evt-rem-2')).toBeUndefined();
+    expect(eventStore.getById('evt-rem-3')).toBeDefined();
+  });
 });

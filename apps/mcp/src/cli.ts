@@ -10,7 +10,7 @@
  */
 import readline from 'node:readline';
 import { ContextRuntime } from '@context-workspace/runtime';
-import { McpServer } from './mcp-server.js';
+import { McpServer } from './legacy-cloud-mcp-server.js';
 import path from 'node:path';
 
 async function main() {

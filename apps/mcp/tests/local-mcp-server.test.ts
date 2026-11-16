@@ -1,0 +1,445 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { LocalMcpServer } from '../src/local-mcp-server.js';
+import { openLocalAgentContext } from '../src/local-agent-context.js';
+import { SUPPORTED_PROTOCOL_VERSIONS } from '../src/tool-definitions.js';
+import type { JsonRpcResponse } from '../src/legacy-cloud-mcp-server.js';
+import { makeHome, makeRepo, removeFixtures } from './helpers/fixtures.js';
+
+/** Injectable clock. Starts at real time so intents (stamped with real time) are live relative to it. */
+const clock = {
+  t: Date.now(),
+  now(): number {
+    return clock.t;
+  },
+  advance(ms: number): void {
+    clock.t += ms;
+  },
+};
+
+let home: string;
+let repo: string;
+let servers: LocalMcpServer[];
+let a: LocalMcpServer;
+let b: LocalMcpServer;
+let nextId = 1;
+
+function fresh(repoDir: string, user: string): LocalMcpServer {
+  const env = { CONTEXT_HOME: home, CONTEXT_USER: user };
+  const server = new LocalMcpServer(
+    (clientName) => openLocalAgentContext({ cwd: repoDir, env, ...(clientName !== undefined ? { clientName } : {}) }),
+    () => clock.now(),
+  );
+  servers.push(server);
+  return server;
+}
+
+async function raw(server: LocalMcpServer, method: string, params?: Record<string, unknown>): Promise<JsonRpcResponse> {
+  const res = await server.handleRequest({
+    jsonrpc: '2.0',
+    id: nextId++,
+    method,
+    ...(params !== undefined ? { params } : {}),
+  });
+  if (res === null) throw new Error('no response');
+  return res;
+}
+
+async function agentIn(repoDir: string, user: string): Promise<LocalMcpServer> {
+  const server = fresh(repoDir, user);
+  await raw(server, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: `${user}-agent` } });
+  return server;
+}
+
+interface CallResult {
+  text: string;
+  notices: string | undefined;
+  isError: boolean | undefined;
+}
+
+async function call(server: LocalMcpServer, tool: string, args: Record<string, unknown>): Promise<CallResult> {
+  const res = await raw(server, 'tools/call', { name: tool, arguments: args });
+  const result = res.result as { content: { text: string }[]; isError?: boolean };
+  return { text: result.content[0]?.text ?? '', notices: result.content[1]?.text, isError: result.isError };
+}
+
+function idOf(text: string): string {
+  return /\[(.+?)\]/.exec(text)?.[1] ?? '';
+}
+
+beforeEach(async () => {
+  clock.t = Date.now();
+  home = makeHome();
+  repo = makeRepo();
+  servers = [];
+  a = await agentIn(repo, 'alice');
+  b = await agentIn(repo, 'bob');
+});
+
+afterEach(() => {
+  for (const s of servers) s.close();
+  removeFixtures();
+});
+
+describe('LocalMcpServer protocol', () => {
+  it('lists 11 underscore tools and negotiates the version', async () => {
+    const x = fresh(repo, 'alice');
+    const init = await raw(x, 'initialize', { protocolVersion: '2099-01-01', clientInfo: { name: 'Claude Code' } });
+    expect(SUPPORTED_PROTOCOL_VERSIONS).toContain((init.result as { protocolVersion: string }).protocolVersion);
+    const names = ((await raw(x, 'tools/list')).result as { tools: { name: string }[] }).tools.map((t) => t.name);
+    expect(names).toHaveLength(11);
+    expect(names).toContain('context_resolve');
+  });
+
+  it('opens the context without a client name when tools/call comes before initialize', async () => {
+    const x = fresh(repo, 'dave');
+    const r = await call(x, 'context_report_question', { question: 'why?' });
+    expect(r.text).toMatch(/^Question recorded \[/);
+    const q =JSON.parse((await call(b, 'context_search', { query: 'why' })).text) as { results: { by: string }[] };
+    expect(q.results[0]?.by).toMatch(/^unknown-agent \(dave\) #/);
+  });
+
+  it('answers an unknown tool with -32601', async () => {
+    const res = await raw(a, 'tools/call', { name: 'context_nope', arguments: {} });
+    expect(res.error?.code).toBe(-32601);
+  });
+
+  it('dotted tool names still work', async () => {
+    expect((await call(a, 'context.report_question', { question: 'why?' })).text).toMatch(/^Question recorded \[/);
+  });
+
+  it('serves the four resources for the bound repository', async () => {
+    await call(a, 'context_report_decision', { decision: 'use sqlite everywhere' });
+    const list = (await raw(a, 'resources/list')).result as { resources: { uri: string }[] };
+    expect(list.resources.map((r) => r.uri)).toEqual([
+      'context://current',
+      'context://decisions',
+      'context://handoff',
+      'context://placeholders',
+    ]);
+    const read = async (uri: string): Promise<string> =>
+      ((await raw(b, 'resources/read', { uri })).result as { contents: { text: string }[] }).contents[0]?.text ?? '';
+    expect(await read('context://decisions')).toContain('use sqlite everywhere');
+    expect(await read('context://current')).toContain('sqlite');
+    expect(await read('context://handoff')).toBe('{}');
+    expect(await read('context://placeholders')).toBe('[]');
+    expect((await raw(b, 'resources/read', { uri: 'context://nope' })).error?.code).toBe(-32602);
+  });
+});
+
+describe('leases', () => {
+  it('B is blocked on a file A leased (regression S1.10)', async () => {
+    expect((await call(a, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts' })).text).toMatch(
+      /^Lease acquired on 'src\/payment\/retry.ts' until \d{4}-/,
+    );
+    const b1 = await call(b, 'context_lease', { action: 'acquire', resource: '.\\src\\payment\\retry.ts' });
+    expect(b1.isError).toBe(true);
+    expect(b1.text).toMatch(/^BLOCKED: alice-agent \(alice\) #.{4} holds a lease on src\/payment\/retry.ts/);
+    expect(b1.text).toMatch(/Do not edit this file; coordinate or wait until \d{4}-.*Z\.$/);
+  });
+
+  it('a directory lease asks B to confirm for a file inside (regression S1.15)', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'src/payment' });
+    const first = await call(b, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts' });
+    expect(first.isError).toBe(true);
+    expect(first.text).toMatch(/^CONFIRM: /);
+    expect(first.text).toMatch(/Ask the developer, then retry with confirmed: true\.$/);
+    expect((await call(b, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts', confirmed: true })).text).toMatch(
+      /^Lease acquired/,
+    );
+  });
+
+  it('records lease.acquired, and lease.conflict when granted over a confirm', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'src/payment' });
+    await call(b, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts', confirmed: true });
+    const peek = openLocalAgentContext({ cwd: repo, env: { CONTEXT_HOME: home, CONTEXT_USER: 'peek' } });
+    try {
+      const id = peek.repo.repositoryId;
+      const acquired = peek.runtime.events.listByType(id, 'lease.acquired');
+      const conflicts = peek.runtime.events.listByType(id, 'lease.conflict');
+      expect(acquired).toHaveLength(2);
+      expect(conflicts).toHaveLength(1);
+      expect(conflicts[0]?.payload).toMatchObject({
+        kind: 'lease',
+        resource: 'src/payment/retry.ts',
+        scope: 'resource',
+        operation: 'conflict',
+      });
+      expect((conflicts[0]?.payload as { conflictingOwnerId?: string }).conflictingOwnerId).toBeTruthy();
+    } finally {
+      peek.close();
+    }
+  });
+
+  it('B cannot release A\'s lease (regression S1.16)', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    expect((await call(b, 'context_lease', { action: 'release', resource: 'a.ts', holderId: 'alice' })).text).toBe(
+      'Released 0 lease(s)',
+    );
+    expect((await call(b, 'context_lease', { action: 'check', resource: 'a.ts' })).text).toMatch(/^Held: /);
+  });
+
+  it('release without a resource frees all of my leases', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    await call(a, 'context_lease', { action: 'acquire', resource: 'b.ts' });
+    expect((await call(a, 'context_lease', { action: 'release' })).text).toBe('Released 2 lease(s)');
+    expect((await call(b, 'context_lease', { action: 'check', resource: 'a.ts' })).text).toBe("Free: 'a.ts'");
+  });
+
+  it('acquire requires a resource', async () => {
+    const r = await call(a, 'context_lease', { action: 'acquire' });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/resource/);
+  });
+
+  it('check says Held for my own lease and renew reports the new expiry', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts', ttlMs: 20_000 });
+    expect((await call(a, 'context_lease', { action: 'check', resource: 'a.ts' })).text).toMatch(/^Held: /);
+    clock.advance(5_000);
+    expect((await call(a, 'context_lease', { action: 'renew' })).text).toBe(
+      `Renewed 1 lease(s) until ${new Date(clock.now() + 20_000).toISOString()}`,
+    );
+  });
+
+  it('an intent-only overlap never prevents the lease and is appended as a warning', async () => {
+    await call(a, 'context_report_intent', { intent: 'queue retry', targetResources: ['a.ts'] });
+    const r = await call(b, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    expect(r.isError).toBeUndefined();
+    expect(r.text).toMatch(/^Lease acquired on 'a.ts' until /);
+    expect(r.text).toContain('\nWARNING: alice-agent (alice)');
+  });
+
+  it('any tool call keeps my lease alive', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts', ttlMs: 10_000 });
+    clock.advance(8_000);
+    await call(a, 'context_search', { query: 'x' });
+    clock.advance(8_000);
+    expect((await call(b, 'context_lease', { action: 'check', resource: 'a.ts' })).text).toMatch(/^Held: /);
+  });
+});
+
+describe('intents and conflicts', () => {
+  it('B is warned when its intent overlaps A\'s (regression S1.11)', async () => {
+    await call(a, 'context_report_intent', { intent: 'queue retry', targetResources: ['src/payment/retry.ts'] });
+    const r = await call(b, 'context_report_intent', { intent: 'rewrite backoff', targetResources: ['src/payment/retry.ts'] });
+    expect(r.text).toMatch(/^Intent recorded \[/);
+    expect(r.text).toContain('WARNING: alice-agent (alice)');
+    expect(r.text).toContain('queue retry');
+    expect(r.text.endsWith('Take a lease with context_lease before editing.')).toBe(true);
+  });
+
+  it('an intent without resources has no lease hint', async () => {
+    const r = await call(a, 'context_report_intent', { intent: 'think' });
+    expect(r.text).toMatch(/^Intent recorded \[[^\]]+\]$/);
+  });
+
+  it('an intent over a leased file reports BLOCKED', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    const r = await call(b, 'context_report_intent', { intent: 'x', targetResources: ['a.ts'] });
+    expect(r.text).toContain('\nBLOCKED: alice-agent (alice)');
+  });
+
+  it('an intent inside a leased directory reports CONFIRM', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'src' });
+    const r = await call(b, 'context_report_intent', { intent: 'x', targetResources: ['src/a.ts'] });
+    expect(r.text).toContain('\nCONFIRM: alice-agent (alice)');
+  });
+
+  it('a bad resource is an argument error, not a crash', async () => {
+    const r = await call(a, 'context_report_intent', { intent: 'x', targetResources: [''] });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/^Invalid arguments: /);
+  });
+
+  it('context_conflicts reports real conflicts (regression S1.9)', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    await call(b, 'context_report_intent', { intent: 'x', targetResources: ['a.ts'] });
+    const j = JSON.parse((await call(b, 'context_conflicts', {})).text) as {
+      repositoryId: string;
+      activeLeases: unknown[];
+      mine: { severity: string }[];
+      liveIntents: unknown[];
+      between: unknown[];
+    };
+    expect(j.repositoryId).toMatch(/^local:/);
+    expect(j.activeLeases).toHaveLength(1);
+    expect(j.liveIntents).toHaveLength(1);
+    expect(j.mine[0]).toMatchObject({ severity: 'critical' });
+    expect(j.between).toHaveLength(1);
+  });
+
+  it('context_conflicts with a resource filters claims to those overlapping it', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    await call(a, 'context_lease', { action: 'acquire', resource: 'other/z.ts' });
+    const j = JSON.parse((await call(b, 'context_conflicts', { resource: 'a.ts' })).text) as {
+      activeLeases: { resource: string }[];
+      mine: { severity: string }[];
+    };
+    expect(j.activeLeases.map((l) => l.resource)).toEqual(['a.ts']);
+    expect(j.mine).toHaveLength(1);
+  });
+});
+
+describe('context_current', () => {
+  it('B\'s context_current shows A\'s intent with files and author', async () => {
+    await call(a, 'context_report_intent', { intent: 'queue retry', targetResources: ['src/payment/retry.ts'] });
+    const t = (await call(b, 'context_current', { resource: 'src/payment/retry.ts' })).text;
+    expect(t).toContain('queue retry');
+    expect(t).toContain('src/payment/retry.ts');
+    expect(t).toContain('by: alice-agent (alice)');
+  });
+
+  it('tokenBudget is honoured end to end (regression S1.20)', async () => {
+    for (let i = 0; i < 12; i++) {
+      await call(a, 'context_report_decision', {
+        decision: `Decision ${String(i)} about module ${String(i)}`,
+        rationale: 'reason '.repeat(60),
+      });
+    }
+    expect(Math.ceil((await call(b, 'context_current', { tokenBudget: 200 })).text.length / 4)).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('writes and reads', () => {
+  it('rejects a call with no decision text and stores nothing (regression S1.23)', async () => {
+    const r = await call(a, 'context_report_decision', {});
+    expect(r).toMatchObject({ isError: true, text: 'Invalid arguments: decision is required' });
+    expect((JSON.parse((await call(a, 'context_search', { query: 'undefined' })).text) as { count: number }).count).toBe(0);
+  });
+
+  it('a secret never reaches another agent (regression S1.19)', async () => {
+    const key = 'AKIA' + 'IOSFODNN7EXAMPLE';
+    const w = await call(a, 'context_report_decision', { decision: `Use key ${key} for staging uploads` });
+    expect(w.text).not.toContain(key);
+    expect((await call(b, 'context_search', { query: 'staging uploads' })).text).not.toContain(key);
+  });
+
+  it('objects carry their author (regression S1.22)', async () => {
+    await call(a, 'context_report_decision', { decision: 'idempotency key is orderId' });
+    const j = JSON.parse((await call(b, 'context_search', { query: 'idempotency' })).text) as { results: { by: string }[] };
+    expect(j.results[0]?.by).toMatch(/^alice-agent \(alice\) #/);
+  });
+
+  it('search filters by type and respects the limit after filtering', async () => {
+    for (let i = 0; i < 4; i++) await call(a, 'context_report_question', { question: `unresolved widget question ${String(i)}` });
+    await call(a, 'context_report_decision', { decision: 'widget decision' });
+    const only = JSON.parse((await call(b, 'context_search', { query: 'widget', types: ['DECISION'] })).text) as {
+      count: number;
+      results: { type: string; id: string; status: string; content: unknown; relations: unknown[] }[];
+    };
+    expect(only.count).toBe(1);
+    expect(only.results[0]).toMatchObject({ type: 'DECISION', status: 'active' });
+    const limited = JSON.parse((await call(b, 'context_search', { query: 'widget', limit: 2 })).text) as { count: number };
+    expect(limited.count).toBe(2);
+  });
+
+  it('context_get returns an object with its relations', async () => {
+    const id = idOf((await call(a, 'context_report_decision', { decision: 'first take' })).text);
+    await call(a, 'context_report_decision', { decision: 'second take', supersedesId: id });
+    const got = JSON.parse((await call(b, 'context_get', { id })).text) as { id: string; status: string; relations: unknown[] };
+    expect(got).toMatchObject({ id, status: 'superseded' });
+    expect(got.relations).toHaveLength(1);
+    expect(await call(b, 'context_get', { id: 'missing' })).toMatchObject({
+      isError: true,
+      text: 'Context object not found: missing',
+    });
+  });
+
+  it('a placeholder returns the warning and its registered id', async () => {
+    const r = await call(a, 'context_report_placeholder', {
+      resource: 'a.ts',
+      description: 'fake timeout',
+      intendedReplacement: 'real one',
+    });
+    expect(r.text).toMatch(/^\[NON-AUTHORITATIVE PLACEHOLDER\] Resource 'a.ts'/);
+    expect(r.text).toMatch(/\nRegistered ID: \S+$/);
+  });
+
+  it('a server bound to one repo cannot read another\'s object', async () => {
+    const other = await agentIn(makeRepo(), 'carol');
+    const id = idOf((await call(other, 'context_report_decision', { decision: 'secret plan' })).text);
+    expect(await call(a, 'context_get', { id })).toMatchObject({ isError: true, text: `Context object not found: ${id}` });
+  });
+
+  it('a repositoryId argument is ignored', async () => {
+    const r = await call(a, 'context_report_question', { question: 'why?', repositoryId: 'somewhere-else' });
+    expect(r.text).toMatch(/^Question recorded \[/);
+    expect((JSON.parse((await call(b, 'context_conflicts', {})).text) as { repositoryId: string }).repositoryId).toMatch(/^local:/);
+  });
+});
+
+describe('handoff and resolve', () => {
+  it('handoff resolves my intents and frees my leases', async () => {
+    await call(a, 'context_report_intent', { intent: 'x', targetResources: ['a.ts'] });
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    const made = await call(a, 'context_handoff', { action: 'create', summary: 'done', next_step: 'ship it' });
+    expect(made.text).toMatch(/^Handoff created \[[^\]]+\]\n=== HANDOFF/);
+    expect(JSON.parse((await call(b, 'context_conflicts', { resource: 'a.ts' })).text)).toMatchObject({
+      mine: [],
+      activeLeases: [],
+      liveIntents: [],
+    });
+    const got = (await call(b, 'context_handoff', { action: 'get' })).text;
+    expect(got).toContain('SUMMARY: done');
+    expect(got).toContain('NEXT_STEP: ship it');
+  });
+
+  it('get with no handoff says so', async () => {
+    expect((await call(a, 'context_handoff', { action: 'get' })).text).toMatch(/^No active handoff/);
+  });
+
+  it('context_resolve ends a placeholder', async () => {
+    const id = /Registered ID: (\S+)/.exec(
+      (await call(a, 'context_report_placeholder', { resource: 'a.ts', description: 'fake timeout' })).text,
+    )?.[1] ?? '';
+    expect((await call(b, 'context_resolve', { id })).text).toBe(`Resolved [${id}]`);
+    expect((await call(b, 'context_current', {})).text).not.toContain('fake timeout');
+  });
+
+  it('context_resolve refuses unknown ids, foreign ids and other types', async () => {
+    const decision = idOf((await call(a, 'context_report_decision', { decision: 'keep' })).text);
+    const refused = await call(b, 'context_resolve', { id: decision });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(new RegExp(`^Cannot resolve \\[${decision}\\]: `));
+    expect((await call(b, 'context_resolve', { id: 'nope' })).text).toMatch(/^Cannot resolve \[nope\]: /);
+    const other = await agentIn(makeRepo(), 'carol');
+    const foreign = idOf((await call(other, 'context_report_question', { question: 'q?' })).text);
+    expect(await call(a, 'context_resolve', { id: foreign })).toMatchObject({ isError: true });
+  });
+});
+
+describe('notices', () => {
+  it('B hears about A\'s new decision on its next call', async () => {
+    await call(b, 'context_report_intent', { intent: 'x', targetResources: ['a.ts'] });
+    await call(a, 'context_report_decision', { decision: 'a.ts must stay sync', resources: ['a.ts'] });
+    const r = await call(b, 'context_search', { query: 'anything' });
+    expect(r.notices).toMatch(/^\[workspace notices\]\nNEW DECISION \[.{8}\] by alice-agent \(alice\) #.{4}: a\.ts must stay sync/);
+    expect((await call(b, 'context_search', { query: 'anything' })).notices).toBeUndefined();
+  });
+
+  it('A never hears about its own writes', async () => {
+    await call(a, 'context_report_decision', { decision: 'my own decision' });
+    expect((await call(a, 'context_search', { query: 'anything' })).notices).toBeUndefined();
+  });
+});
+
+describe('startup', () => {
+  it('writes repo.meta beside the database', () => {
+    const metas: string[] = [];
+    const walk = (dir: string): void => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (e.name === 'repo.meta') metas.push(p);
+      }
+    };
+    walk(home);
+    expect(metas).toHaveLength(1);
+    const metaPath = metas[0] ?? '';
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as { repositoryId: string; rootPaths: string[] };
+    expect(meta.repositoryId).toMatch(/^local:/);
+    expect(meta.rootPaths).toHaveLength(1);
+    expect(fs.existsSync(path.join(path.dirname(metaPath), 'local.db'))).toBe(true);
+  });
+});

@@ -449,12 +449,9 @@ export function formatHandoff(handoffs: HandoffManager, obj: ContextObject): str
   return handoffs.formatCompactHandoff({ ...obj, content: adapted });
 }
 
-function resolveObject(ctx: LocalAgentContext, id: string, resolution?: string): void {
-  ctx.writer.write('context.resolved', {
-    kind: 'context.resolved',
-    objectId: id,
-    ...(resolution !== undefined ? { resolution } : {}),
-  });
+/** True when the resolution was stored. */
+function resolveObject(ctx: LocalAgentContext, id: string): boolean {
+  return ctx.writer.write('context.resolved', { kind: 'context.resolved', objectId: id }).ok;
 }
 
 const handoff: ToolHandler = (ctx, args, now) => {
@@ -466,16 +463,6 @@ const handoff: ToolHandler = (ctx, args, now) => {
     const latest = handoffs.getLatestHandoff(repositoryId);
     return { text: latest === undefined ? 'No active handoff found for this repository.' : formatHandoff(handoffs, latest) };
   }
-
-  // Resolve my live intents, free my leases, then record the handoff.
-  const intentIds = new Set(
-    ctx.conflicts
-      .claims(repositoryId, now)
-      .filter((claim) => claim.kind === 'intent' && claim.sessionId === sessionId)
-      .map((claim) => claim.id),
-  );
-  for (const id of intentIds) resolveObject(ctx, id);
-  for (const released of ctx.runtime.leases.release(repositoryId, sessionId, now)) leaseEvent(ctx, released, 'released');
 
   const completed = strings(args, 'completed');
   const remaining = strings(args, 'remaining');
@@ -495,9 +482,21 @@ const handoff: ToolHandler = (ctx, args, now) => {
   );
   if (isFailure(write)) return write;
 
+  // Only after the handoff is stored: resolve my live intents and free my leases.
+  const intentIds = new Set(
+    ctx.conflicts
+      .claims(repositoryId, now)
+      .filter((claim) => claim.kind === 'intent' && claim.sessionId === sessionId)
+      .map((claim) => claim.id),
+  );
+  let unclosed = 0;
+  for (const id of intentIds) if (!resolveObject(ctx, id)) unclosed += 1;
+  for (const released of ctx.runtime.leases.release(repositoryId, sessionId, now)) leaseEvent(ctx, released, 'released');
+
   const object = write.objects[0];
   const compact = object !== undefined ? formatHandoff(handoffs, object) : '';
-  return { text: `Handoff created [${createdId(write)}]\n${compact}${redactionNote(write)}` };
+  const warning = unclosed > 0 ? `\nWARNING: ${String(unclosed)} intent(s) could not be closed` : '';
+  return { text: `Handoff created [${createdId(write)}]\n${compact}${redactionNote(write)}${warning}` };
 };
 
 const resolve: ToolHandler = (ctx, args) => {

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { ConflictEngine } from '@context-workspace/runtime';
+import type { DetectedConflict } from '@context-workspace/runtime';
 import { LocalMcpServer } from '../src/local-mcp-server.js';
 import { openLocalAgentContext } from '../src/local-agent-context.js';
 import { SUPPORTED_PROTOCOL_VERSIONS } from '../src/tool-definitions.js';
@@ -169,6 +171,41 @@ describe('leases', () => {
       expect((conflicts[0]?.payload as { conflictingOwnerId?: string }).conflictingOwnerId).toBeTruthy();
     } finally {
       peek.close();
+    }
+  });
+
+  it('confirmed: true does not override a block on a leased same file', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts' });
+    const r = await call(b, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts', confirmed: true });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/^BLOCKED: /);
+  });
+
+  it('the transaction refuses a conflicting lease that the pre-check did not see', async () => {
+    // A conflict engine that finds nothing: the pre-check passes, so only the findBlockers rule inside the lease transaction can refuse.
+    class BlindEngine extends ConflictEngine {
+      override evaluate(): DetectedConflict[] {
+        return [];
+      }
+    }
+    const blind = new LocalMcpServer(
+      (clientName) => {
+        const ctx = openLocalAgentContext({
+          cwd: repo,
+          env: { CONTEXT_HOME: home, CONTEXT_USER: 'bob' },
+          ...(clientName !== undefined ? { clientName } : {}),
+        });
+        return { ...ctx, conflicts: new BlindEngine(ctx.runtime.leases, ctx.runtime.objects) };
+      },
+      () => clock.now(),
+    );
+    servers.push(blind);
+    await raw(blind, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'blind-agent' } });
+    await call(a, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts' });
+    for (const confirmed of [false, true]) {
+      const r = await call(blind, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts', confirmed });
+      expect(r.isError).toBe(true);
+      expect(r.text).toMatch(/^BLOCKED: alice-agent \(alice\) #.{4} holds a lease on src\/payment\/retry.ts/);
     }
   });
 
@@ -383,6 +420,42 @@ describe('handoff and resolve', () => {
     const got = (await call(b, 'context_handoff', { action: 'get' })).text;
     expect(got).toContain('SUMMARY: done');
     expect(got).toContain('NEXT_STEP: ship it');
+  });
+
+  it('a refused handoff leaves my intents live and my leases held', async () => {
+    await call(a, 'context_report_intent', { intent: 'x', targetResources: ['a.ts'] });
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    // Built by concatenation so this file holds no key literal.
+    const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEow' + 'IBAAKCAQEA\n-----END RSA PRIVATE KEY-----';
+    const refused = await call(a, 'context_handoff', { action: 'create', summary: pem });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/^Not stored:/);
+    const stillBlocked = await call(b, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    expect(stillBlocked.isError).toBe(true);
+    expect(stillBlocked.text).toMatch(/^BLOCKED:/);
+    const seen = JSON.parse((await call(b, 'context_conflicts', { resource: 'a.ts' })).text) as { liveIntents: unknown[] };
+    expect(seen.liveIntents).toHaveLength(1);
+  });
+
+  it('writes handoff.created before the intents are resolved and the leases released', async () => {
+    await call(a, 'context_report_intent', { intent: 'x', targetResources: ['a.ts'] });
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    await call(a, 'context_handoff', { action: 'create', summary: 'done' });
+    const peek = openLocalAgentContext({ cwd: repo, env: { CONTEXT_HOME: home, CONTEXT_USER: 'peek' } });
+    try {
+      const created = peek.runtime.events.listByType(peek.repo.repositoryId, 'handoff.created');
+      expect(created).toHaveLength(1);
+      const types = peek.runtime.events.listBySession(created[0]?.sessionId ?? '').map((e) => e.type);
+      const handoffAt = types.indexOf('handoff.created');
+      expect(handoffAt).toBeGreaterThanOrEqual(0);
+      expect(types).toContain('context.resolved');
+      expect(types).toContain('lease.released');
+      types.forEach((type, i) => {
+        if (type === 'context.resolved' || type === 'lease.released') expect(i).toBeGreaterThan(handoffAt);
+      });
+    } finally {
+      peek.close();
+    }
   });
 
   it('get with no handoff says so', async () => {

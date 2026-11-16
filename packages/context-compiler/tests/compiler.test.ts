@@ -3,7 +3,8 @@ import { ContextCompiler } from '../src/compiler.js';
 import { checkPromotion, DEFAULT_PROMOTION_RULES } from '../src/promotion.js';
 import type { ContextObject } from '@context-workspace/protocol';
 import { TokenBudgetExceededError } from '@context-workspace/shared';
-import { parseStenoDocument } from '@context-workspace/steno';
+import { parseStenoDocument, estimateTokens } from '@context-workspace/steno';
+import type { ScoredCandidate } from '@context-workspace/retrieval';
 
 const baseObj: Omit<ContextObject, 'id' | 'type' | 'content'> = {
   repositoryId: 'repo_1',
@@ -250,5 +251,76 @@ describe('PromotionEngine', () => {
     const result = checkPromotion(obj, 1, DEFAULT_PROMOTION_RULES);
     expect(result.eligible).toBe(true);
     expect(result.toStatus).toBe('active');
+  });
+});
+
+function scored(object: ContextObject, score: number): ScoredCandidate {
+  return { object, score, stages: ['exact'] };
+}
+
+function decision(description: string, rationale: string): ContextObject {
+  return {
+    ...baseObj,
+    id: `dec-${description.replace(/\W+/g, '-')}`,
+    type: 'DECISION',
+    content: { kind: 'decision', description, rationale, requiresConfirmation: false },
+  };
+}
+
+function intent(description: string, resources: string[], by: string): ContextObject {
+  return {
+    ...baseObj,
+    id: 'intent-1',
+    type: 'INTENT',
+    provenance: { sourceEventIds: [], description: by },
+    content: { kind: 'intent', description, resources },
+  };
+}
+
+describe('ContextCompiler token budget', () => {
+  it('never exceeds maxTokens when candidates are large (regression: 200 -> 251)', () => {
+    const rationale = 'x'.repeat(40) + ' because ' + 'reason '.repeat(60);
+    const candidates = Array.from({ length: 12 }, (_, i) =>
+      scored(decision(`Decision ${i} about module ${i}`, rationale), 12 - i),
+    );
+    const out = new ContextCompiler().compile({ required: [], candidates, maxTokens: 200, scope: 's' });
+    expect(estimateTokens(out.serialized)).toBeLessThanOrEqual(200);
+    expect(out.estimatedTokens).toBe(estimateTokens(out.serialized));
+    expect(out.omittedCount).toBeGreaterThan(0);
+    expect(out.serialized).toContain(`omitted: ${out.omittedCount} lower-priority items`);
+    expect(out.overBudget).toBe(false);
+  });
+
+  it('keeps the highest-scored candidate and drops the lowest first', () => {
+    const out = new ContextCompiler().compile({
+      required: [],
+      candidates: [scored(decision('KEEP me', 'r'), 9), scored(decision('DROP me', 'r'.repeat(900)), 1)],
+      maxTokens: 60,
+      scope: 's',
+    });
+    expect(out.serialized).toContain('KEEP me');
+    expect(out.serialized).not.toContain('DROP me');
+  });
+
+  it('required context is kept and overBudget is reported when it alone is too big', () => {
+    const out = new ContextCompiler().compile({
+      required: [decision('MUST', 'r'.repeat(2000))],
+      candidates: [],
+      maxTokens: 50,
+      scope: 's',
+    });
+    expect(out.serialized).toContain('MUST');
+    expect(out.overBudget).toBe(true);
+  });
+
+  it('intent block shows resources and author', () => {
+    const out = new ContextCompiler().compile({
+      required: [intent('queue retry', ['src/a.ts'], 'cursor (bob) #aaaa')],
+      candidates: [],
+      maxTokens: 500,
+      scope: 's',
+    });
+    expect(out.serialized).toContain('src/a.ts');
+    expect(out.serialized).toContain('by: cursor (bob) #aaaa');
   });
 });

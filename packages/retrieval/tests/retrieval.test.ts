@@ -424,6 +424,30 @@ describe('RetrievalEngine', () => {
     expect(result.candidates.length).toBeGreaterThan(0);
   });
 
+  it('adds exact resource matches that the scope stage missed (stage exact)', async () => {
+    const older = makeDecision(objStore, 'older decision on a', { resource: 'src/a.ts' });
+    objStore.create({ ...baseObj, type: 'DECISION', content: { kind: 'decision', description: 'newer unrelated', requiresConfirmation: false } });
+    const result = await engine.retrieve({
+      ...baseQuery,
+      candidateLimit: 1,
+      includeCategories: false,
+      resources: ['SRC/a.ts'],
+    });
+    const hit = result.candidates.find((c) => c.object.id === older.id);
+    expect(hit).toBeDefined();
+    expect(hit?.stages).toContain('exact');
+  });
+
+  it('does not return resolved objects through the exact resource stage', async () => {
+    const resolved = makeDecision(objStore, 'resolved decision', { resource: 'src/a.ts', status: 'resolved' });
+    const result = await engine.retrieve({
+      ...baseQuery,
+      includeCategories: false,
+      resources: ['src/a.ts'],
+    });
+    expect(result.candidates.map((c) => c.object.id)).not.toContain(resolved.id);
+  });
+
   it('records telemetry with stage counts', async () => {
     const result = await engine.retrieve(baseQuery);
     expect(result.telemetry.latencyMs).toBeGreaterThanOrEqual(0);

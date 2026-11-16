@@ -168,7 +168,7 @@ export class ContextObjectsStore {
     }
 
     if (filter.resource !== undefined) {
-      conditions.push('resource = ?');
+      conditions.push('resource = ? COLLATE NOCASE');
       params.push(filter.resource);
     }
 

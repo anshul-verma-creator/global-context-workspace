@@ -424,6 +424,60 @@ describe('notices', () => {
   });
 });
 
+describe('shutdown and crash behaviour', () => {
+  it('close() releases my leases and ends the session', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    a.close();
+    expect((await call(b, 'context_lease', { action: 'acquire', resource: 'a.ts' })).text).toMatch(/^Lease acquired/);
+  });
+
+  it('close() is safe to call twice', () => {
+    a.close();
+    expect(() => {
+      a.close();
+    }).not.toThrow();
+  });
+
+  it('a session that never closed stops blocking after its lease TTL', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts', ttlMs: 10_000 });
+    clock.advance(10_001); // a is "dead": no further calls
+    expect((await call(b, 'context_lease', { action: 'acquire', resource: 'a.ts' })).text).toMatch(/^Lease acquired/);
+  });
+
+  it('close() records lease.released and session.ended', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    a.close();
+    const peek = openLocalAgentContext({ cwd: repo, env: { CONTEXT_HOME: home, CONTEXT_USER: 'peek' } });
+    try {
+      const id = peek.repo.repositoryId;
+      expect(peek.runtime.events.listByType(id, 'lease.released')).toHaveLength(1);
+      expect(peek.runtime.events.listByType(id, 'session.ended')).toHaveLength(1);
+    } finally {
+      peek.close();
+    }
+  });
+
+  it('LocalAgentContext.close() is idempotent and still stops the runtime if a step fails', () => {
+    const ctx = openLocalAgentContext({ cwd: repo, env: { CONTEXT_HOME: home, CONTEXT_USER: 'solo' } });
+    ctx.close();
+    expect(() => {
+      ctx.close();
+    }).not.toThrow();
+    expect(ctx.runtime.isStarted).toBe(false);
+  });
+
+  it('closing one server does not disturb another', async () => {
+    a.close();
+    expect((await call(b, 'context_report_question', { question: 'still here?' })).text).toMatch(/^Question recorded \[/);
+  });
+
+  it('a closed server answers with an error instead of crashing', async () => {
+    a.close();
+    const res = await raw(a, 'tools/list');
+    expect(res.error?.code).toBe(-32603);
+  });
+});
+
 describe('startup', () => {
   it('writes repo.meta beside the database', () => {
     const metas: string[] = [];

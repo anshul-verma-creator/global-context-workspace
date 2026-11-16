@@ -59,11 +59,18 @@ function main(): void {
 
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  // The client went away without closing stdin: release leases rather than hold them until the TTL.
+  process.stdout.on('error', shutdown);
 
-  // Uncaught errors → stderr only, never stdout
+  // Uncaught errors → stderr only, never stdout. Release leases on the way out; if even that fails
+  // (or the process is killed outright), leases expire on their own TTL.
   process.on('uncaughtException', (err) => {
     process.stderr.write(`[MCP] uncaughtException: ${String(err)}\n`);
-    process.exit(1);
+    try {
+      server.close();
+    } finally {
+      process.exit(1);
+    }
   });
   process.on('unhandledRejection', (reason) => {
     process.stderr.write(`[MCP] unhandledRejection: ${String(reason)}\n`);

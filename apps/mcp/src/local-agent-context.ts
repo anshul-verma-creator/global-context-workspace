@@ -126,21 +126,29 @@ export function openLocalAgentContext(input: {
 
     writer.write('session.started', { kind: 'session.started', capsuleName });
 
+    let closed = false;
     const close = (): void => {
-      const now = Date.now();
-      const released = runtime.leases.release(repo.repositoryId, identity.sessionId, now);
-      for (const lease of released) {
-        writer.write('lease.released', {
-          kind: 'lease',
-          leaseId: lease.id,
-          resource: lease.resource,
-          scope: 'resource',
-          operation: 'released',
-        });
+      if (closed) return;
+      closed = true;
+      try {
+        const released = runtime.leases.release(repo.repositoryId, identity.sessionId, Date.now());
+        for (const lease of released) {
+          writer.write('lease.released', {
+            kind: 'lease',
+            leaseId: lease.id,
+            resource: lease.resource,
+            scope: 'resource',
+            operation: 'released',
+          });
+        }
+        writer.write('session.ended', { kind: 'session.ended', reason: 'shutdown' });
+        runtime.sessions.close(identity.sessionId);
+      } catch (err) {
+        // Leases that could not be released expire on their own TTL; the runtime must still stop.
+        process.stderr.write(`[MCP] shutdown did not complete cleanly: ${String(err)}\n`);
+      } finally {
+        runtime.stop();
       }
-      writer.write('session.ended', { kind: 'session.ended', reason: 'shutdown' });
-      runtime.sessions.close(identity.sessionId);
-      runtime.stop();
     };
 
     return { repo, identity, runtime, capsuleId: capsule.id, writer, conflicts, notices, close };

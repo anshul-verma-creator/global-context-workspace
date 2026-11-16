@@ -146,6 +146,24 @@ describe('Steno author line', () => {
   });
 });
 
+describe('Steno handoff lists with author', () => {
+  it('round-trips a handoff with done, remaining, issues and by', () => {
+    const block = {
+      label: 'handoff' as const,
+      id: 'h2',
+      summary: 'retry queue landed',
+      done: ['wrote queue', 'added tests'],
+      remaining: ['integration test'],
+      next: 'wire the worker',
+      blockers: ['none yet'],
+      issues: ['flaky timer', 'slow startup'],
+      by: 'cursor (bob) #aaaa',
+    };
+    const parsed = parseStenoDocument(serializeStenoDocument(makeDoc({ blocks: [block] }), new Map()));
+    expect(parsed.document?.blocks[0]).toEqual(block);
+  });
+});
+
 describe('Alias dictionary', () => {
   it('does not alias short strings', () => {
     const mgr = new AliasDictionaryManager('session', 1, 2);

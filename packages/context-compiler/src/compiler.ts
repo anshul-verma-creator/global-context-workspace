@@ -101,7 +101,9 @@ export class ContextCompiler {
       }
     }
 
-    // 2. Candidates by descending score while the running estimate fits
+    // 2. Candidates by descending score while the running estimate fits.
+    // A candidate that does not fit is skipped and counted, not a stop: smaller lower-scored
+    // candidates may still be added, so a large top candidate never leaves only the omitted line.
     const kept: { block: StenoBlock; id: string }[] = [];
     let skipped = 0;
     const sorted = [...input.candidates].sort((a, b) => b.score - a.score);

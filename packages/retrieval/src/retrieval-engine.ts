@@ -94,6 +94,8 @@ export class RetrievalEngine {
         const resourceObjs = this.objStore.list({
           repositoryId: query.repositoryId,
           resource,
+          ...(query.capsuleId !== undefined ? { capsuleId: query.capsuleId } : {}),
+          ...(types !== undefined ? { types } : {}),
           statuses: query.statuses ?? ['active', 'confirmed', 'candidate'],
           limit: 50,
         });

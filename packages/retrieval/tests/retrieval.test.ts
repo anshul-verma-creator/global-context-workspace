@@ -448,6 +448,39 @@ describe('RetrievalEngine', () => {
     expect(result.candidates.map((c) => c.object.id)).not.toContain(resolved.id);
   });
 
+  it('exact resource stage honours capsule visibility', async () => {
+    const hidden = makeDecision(objStore, 'capsule A only', {
+      resource: 'src/a.ts',
+      visibility: 'capsule',
+      capsuleId: 'capA',
+    });
+    const other = await engine.retrieve({
+      ...baseQuery,
+      capsuleId: 'capB',
+      includeCategories: false,
+      resources: ['src/a.ts'],
+    });
+    expect(other.candidates.map((c) => c.object.id)).not.toContain(hidden.id);
+    const same = await engine.retrieve({
+      ...baseQuery,
+      capsuleId: 'capA',
+      includeCategories: false,
+      resources: ['src/a.ts'],
+    });
+    expect(same.candidates.map((c) => c.object.id)).toContain(hidden.id);
+  });
+
+  it('exact resource stage honours the type filter', async () => {
+    const excluded = makeDecision(objStore, 'decision on a', { resource: 'src/a.ts' });
+    const result = await engine.retrieve({
+      ...baseQuery,
+      types: ['CONSTRAINT'],
+      includeCategories: false,
+      resources: ['src/a.ts'],
+    });
+    expect(result.candidates.map((c) => c.object.id)).not.toContain(excluded.id);
+  });
+
   it('records telemetry with stage counts', async () => {
     const result = await engine.retrieve(baseQuery);
     expect(result.telemetry.latencyMs).toBeGreaterThanOrEqual(0);

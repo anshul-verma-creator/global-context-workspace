@@ -38,6 +38,21 @@ This folder contains the complete build documentation.
    - testing gates
    - instructions for the coding AI
 
+5. `BUILD_STATUS.md`
+   - what is built, per phase, with the evidence for each status
+   - test results pasted from commands
+   - known issues, lint debt and next step
+
+6. `DEPLOYMENT.md`
+   - deployment guide
+   - claims the code does not yet back are marked "Planned, not implemented"
+
+7. `superpowers/plans/2026-11-12-loose-ends-roadmap.md`
+   - audit of everything unfinished, with `LE-xx` ids and the milestone order (M0 to M6)
+
+8. `superpowers/plans/2026-11-12-m0-m1-local-multi-agent.md`
+   - step-level plan for M0 (tests, lint, CI and status tell the truth) and M1 (local multi-agent)
+
 ## Important
 
 These documents represent the architecture decisions made before implementation.

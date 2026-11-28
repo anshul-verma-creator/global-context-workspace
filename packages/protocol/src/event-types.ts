@@ -51,6 +51,7 @@ export const EventTypes = {
   PLACEHOLDER_DECLARED: 'placeholder.declared',
   HANDOFF_CREATED: 'handoff.created',
   ASSUMPTION_DECLARED: 'assumption.declared',
+  CONTEXT_RESOLVED: 'context.resolved',
 
   // Lease management
   LEASE_ACQUIRED: 'lease.acquired',
@@ -151,6 +152,7 @@ export const EVENT_DURABILITY: Record<EventType, DurabilityClass> = {
   'placeholder.declared': 'durable',
   'handoff.created': 'durable',
   'assumption.declared': 'durable',
+  'context.resolved': 'durable',
 
   'lease.acquired': 'durable',
   'lease.released': 'durable',

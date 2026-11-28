@@ -1,0 +1,552 @@
+import { HandoffManager, PlaceholderManager, SEVERITY_ACTION, classify } from '@context-workspace/runtime';
+import type { ConflictAction, DetectedConflict, WriteResult } from '@context-workspace/runtime';
+import { LEASE_DEFAULT_TTL_MS } from '@context-workspace/database';
+import type { LocalLease } from '@context-workspace/database';
+import type { ActiveConflict } from '@context-workspace/context-compiler';
+import type { ContextObject, ContextObjectType } from '@context-workspace/protocol';
+import { DEFAULT_FILTER_CONFIG, SecretFilter } from '@context-workspace/security';
+import { normalizeResource, relateResources } from '@context-workspace/shared';
+import type { LocalAgentContext } from './local-agent-context.js';
+import { claimedResources } from './notices.js';
+
+export interface ToolResult {
+  text: string;
+  isError?: boolean;
+}
+
+export type ToolHandler = (
+  ctx: LocalAgentContext,
+  args: Record<string, unknown>,
+  now: number,
+) => ToolResult | Promise<ToolResult>;
+
+const secretFilter = new SecretFilter(DEFAULT_FILTER_CONFIG);
+
+const RESOLVABLE_TYPES: ContextObjectType[] = ['PLACEHOLDER', 'QUESTION', 'INTENT', 'TASK'];
+
+const ACTION_PREFIX: Record<ConflictAction, string> = {
+  block: 'BLOCKED',
+  confirm: 'CONFIRM',
+  warn: 'WARNING',
+  allow: 'NOTE',
+};
+
+// ---------------------------------------------------------------- argument helpers
+
+function str(args: Record<string, unknown>, key: string): string | undefined {
+  const value = args[key];
+  return typeof value === 'string' ? value : undefined;
+}
+
+function num(args: Record<string, unknown>, key: string): number | undefined {
+  const value = args[key];
+  return typeof value === 'number' ? value : undefined;
+}
+
+function strings(args: Record<string, unknown>, key: string): string[] | undefined {
+  const value = args[key];
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
+}
+
+/** Throws ValidationError for an empty path; the server reports that as an argument error. */
+function resourcePath(ctx: LocalAgentContext, value: string): string {
+  return normalizeResource(value, ctx.repo.rootPath);
+}
+
+function resourcePaths(ctx: LocalAgentContext, values: string[] | undefined): string[] {
+  return [...new Set((values ?? []).map((value) => resourcePath(ctx, value)))];
+}
+
+function iso(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
+// ---------------------------------------------------------------- writing
+
+type StoredWrite = Extract<WriteResult, { ok: true }>;
+
+/** Either the stored write, or the error result that replaces the tool's answer. */
+function stored(result: WriteResult): StoredWrite | ToolResult {
+  return result.ok ? result : { isError: true, text: `Not stored: ${result.detail}` };
+}
+
+function isFailure(result: StoredWrite | ToolResult): result is ToolResult {
+  return 'text' in result;
+}
+
+function redactionNote(write: StoredWrite): string {
+  return write.redacted ? '\nA secret was redacted before storing.' : '';
+}
+
+function createdId(write: StoredWrite): string {
+  return write.objects[0]?.id ?? write.event.eventId;
+}
+
+function conflictLines(conflicts: DetectedConflict[]): string[] {
+  return conflicts.map((c) => `${ACTION_PREFIX[c.action]}: ${c.message}`);
+}
+
+// ---------------------------------------------------------------- report_*
+
+const reportIntent: ToolHandler = (ctx, args, now) => {
+  const description = str(args, 'intent') ?? '';
+  const resources = resourcePaths(ctx, strings(args, 'targetResources'));
+  const write = stored(
+    ctx.writer.write('intent.declared', {
+      kind: 'intent.declared',
+      description,
+      ...(resources.length > 0 ? { resources } : {}),
+    }),
+  );
+  if (isFailure(write)) return write;
+
+  const lines = [
+    `Intent recorded [${createdId(write)}]`,
+    ...conflictLines(ctx.conflicts.evaluate(ctx.repo.repositoryId, ctx.identity.sessionId, resources, now)),
+  ];
+  if (resources.length > 0) lines.push('Take a lease with context_lease before editing.');
+  return { text: lines.join('\n') + redactionNote(write) };
+};
+
+const reportDecision: ToolHandler = (ctx, args) => {
+  const resources = resourcePaths(ctx, strings(args, 'resources'));
+  const rationale = str(args, 'rationale');
+  const supersedesId = str(args, 'supersedesId');
+  const requiresConfirmation = args['requiresConfirmation'];
+  const write = stored(
+    ctx.writer.write('decision.declared', {
+      kind: 'decision.declared',
+      description: str(args, 'decision') ?? '',
+      ...(rationale !== undefined ? { rationale } : {}),
+      ...(resources.length > 0 ? { resources } : {}),
+      ...(supersedesId !== undefined ? { supersedesId } : {}),
+      ...(typeof requiresConfirmation === 'boolean' ? { requiresConfirmation } : {}),
+    }),
+  );
+  if (isFailure(write)) return write;
+  return { text: `Decision recorded [${createdId(write)}]${redactionNote(write)}` };
+};
+
+const reportQuestion: ToolHandler = (ctx, args) => {
+  const context = str(args, 'context');
+  const blocking = args['blocking'];
+  const write = stored(
+    ctx.writer.write('question.declared', {
+      kind: 'question.declared',
+      question: str(args, 'question') ?? '',
+      ...(context !== undefined ? { context } : {}),
+      ...(typeof blocking === 'boolean' ? { blocking } : {}),
+    }),
+  );
+  if (isFailure(write)) return write;
+  return { text: `Question recorded [${createdId(write)}]${redactionNote(write)}` };
+};
+
+const reportPlaceholder: ToolHandler = (ctx, args) => {
+  const intendedReplacement = str(args, 'intendedReplacement');
+  const write = stored(
+    ctx.writer.write('placeholder.declared', {
+      kind: 'placeholder.declared',
+      resource: resourcePath(ctx, str(args, 'resource') ?? ''),
+      description: str(args, 'description') ?? '',
+      ...(intendedReplacement !== undefined ? { intendedReplacement } : {}),
+      detectionMethod: 'agent_declaration',
+    }),
+  );
+  if (isFailure(write)) return write;
+  const object = write.objects[0];
+  if (object === undefined) return { text: `Registered ID: ${write.event.eventId}${redactionNote(write)}` };
+  const view = new PlaceholderManager(ctx.runtime.objects).formatForRetrieval(object);
+  return { text: `${view.warning}\nRegistered ID: ${object.id}${redactionNote(write)}` };
+};
+
+// ---------------------------------------------------------------- leases
+
+/** The one rule for what stops a lease: block always, confirm unless the developer confirmed. */
+function stopsLease(action: ConflictAction, confirmed: boolean): boolean {
+  return action === 'block' || (action === 'confirm' && !confirmed);
+}
+
+function denial(found: DetectedConflict[], confirmed: boolean): ToolResult | undefined {
+  const blocking = found.find((c) => c.action === 'block');
+  if (blocking !== undefined) {
+    const until = blocking.claim.expiresAt;
+    return {
+      isError: true,
+      text: `BLOCKED: ${blocking.message}. Do not edit this file; coordinate or wait until ${until !== undefined ? iso(until) : 'the lease expires'}.`,
+    };
+  }
+  const confirm = found.find((c) => c.action === 'confirm');
+  if (confirm !== undefined && !confirmed) {
+    return {
+      isError: true,
+      text: `CONFIRM: ${confirm.message}. Ask the developer, then retry with confirmed: true.`,
+    };
+  }
+  return undefined;
+}
+
+function leaseEvent(
+  ctx: LocalAgentContext,
+  lease: { id: string; resource: string },
+  operation: 'acquired' | 'released' | 'conflict',
+  conflictingOwnerId?: string,
+): void {
+  ctx.writer.write(`lease.${operation}`, {
+    kind: 'lease',
+    leaseId: lease.id,
+    resource: lease.resource,
+    scope: 'resource',
+    operation,
+    ...(conflictingOwnerId !== undefined ? { conflictingOwnerId } : {}),
+  });
+}
+
+function myLeases(ctx: LocalAgentContext, now: number): LocalLease[] {
+  return ctx.runtime.leases
+    .listActive(ctx.repo.repositoryId, now)
+    .filter((lease) => lease.sessionId === ctx.identity.sessionId);
+}
+
+const blockedReason = Symbol('blocked lease reason');
+
+/** The reason with secrets redacted, or blockedReason when it must not be stored at all. */
+function filterReason(reason: string | undefined): string | undefined | typeof blockedReason {
+  if (reason === undefined) return undefined;
+  const result = secretFilter.filterContent(reason);
+  return result.blocked ? blockedReason : result.redacted;
+}
+
+function acquireLease(ctx: LocalAgentContext, args: Record<string, unknown>, now: number): ToolResult {
+  const rawResource = str(args, 'resource');
+  if (rawResource === undefined || rawResource === '') {
+    return { isError: true, text: 'Invalid arguments: resource is required to acquire a lease' };
+  }
+  const resource = resourcePath(ctx, rawResource);
+  const confirmed = args['confirmed'] === true;
+  const { repositoryId } = ctx.repo;
+  const sessionId = ctx.identity.sessionId;
+
+  // The reason is shown to every agent by context_conflicts, so it gets the same secret filter as events.
+  const reason = filterReason(str(args, 'reason'));
+  if (reason === blockedReason) return { isError: true, text: 'Not stored: the lease reason contains a secret' };
+
+  const found = ctx.conflicts.evaluate(repositoryId, sessionId, [resource], now);
+  const refused = denial(found, confirmed);
+  if (refused !== undefined) return refused;
+
+  const attempt = ctx.runtime.leases.acquire(
+    {
+      repositoryId,
+      resource,
+      sessionId,
+      agentId: ctx.identity.agentId,
+      holderLabel: ctx.identity.label,
+      ...(reason !== undefined ? { reason } : {}),
+      ...(ctx.identity.branch !== undefined ? { branch: ctx.identity.branch } : {}),
+      ttlMs: num(args, 'ttlMs') ?? LEASE_DEFAULT_TTL_MS,
+      now,
+    },
+    (others) =>
+      others.filter((lease) => {
+        const severity = classify('lease', relateResources(resource, lease.resource));
+        return severity !== null && stopsLease(SEVERITY_ACTION[severity], confirmed);
+      }),
+  );
+
+  if (!attempt.granted) {
+    // Someone took a conflicting lease between the evaluation and the transaction.
+    const again = denial(ctx.conflicts.evaluate(repositoryId, sessionId, [resource], now), confirmed);
+    if (again !== undefined) return again;
+    const blocker = attempt.blockers[0];
+    return {
+      isError: true,
+      text: `BLOCKED: ${blocker?.holderLabel ?? 'another agent'} holds a lease on ${blocker?.resource ?? resource}. Do not edit this file; coordinate or wait until ${blocker !== undefined ? iso(blocker.expiresAt) : 'the lease expires'}.`,
+    };
+  }
+
+  const { lease } = attempt;
+  if (!attempt.renewed) {
+    leaseEvent(ctx, lease, 'acquired');
+    const overConfirm = found.find((c) => c.action === 'confirm');
+    if (overConfirm !== undefined) leaseEvent(ctx, lease, 'conflict', overConfirm.claim.sessionId);
+  }
+
+  const notes = conflictLines(found.filter((c) => c.action === 'warn' || c.action === 'allow'));
+  return { text: [`Lease acquired on '${lease.resource}' until ${iso(lease.expiresAt)}`, ...notes].join('\n') };
+}
+
+function releaseLeases(ctx: LocalAgentContext, args: Record<string, unknown>, now: number): ToolResult {
+  const rawResource = str(args, 'resource');
+  const resource = rawResource !== undefined && rawResource !== '' ? resourcePath(ctx, rawResource) : undefined;
+  const released = ctx.runtime.leases.release(ctx.repo.repositoryId, ctx.identity.sessionId, now, resource);
+  for (const lease of released) leaseEvent(ctx, lease, 'released');
+  return { text: `Released ${String(released.length)} lease(s)` };
+}
+
+function checkLease(ctx: LocalAgentContext, args: Record<string, unknown>, now: number): ToolResult {
+  const rawResource = str(args, 'resource');
+  if (rawResource === undefined || rawResource === '') {
+    return { isError: true, text: 'Invalid arguments: resource is required to check a lease' };
+  }
+  const resource = resourcePath(ctx, rawResource);
+
+  const own = myLeases(ctx, now).find((lease) => relateResources(resource, lease.resource) === 'same');
+  if (own !== undefined) return { text: `Held: you hold a lease on ${own.resource} until ${iso(own.expiresAt)}` };
+
+  const held = ctx.conflicts
+    .evaluate(ctx.repo.repositoryId, ctx.identity.sessionId, [resource], now)
+    .find((c) => c.claim.kind === 'lease' && (c.action === 'block' || c.action === 'confirm'));
+  return { text: held !== undefined ? `Held: ${held.message}` : `Free: '${resource}'` };
+}
+
+function renewLeases(ctx: LocalAgentContext, now: number): ToolResult {
+  const count = ctx.runtime.leases.touchSession(ctx.repo.repositoryId, ctx.identity.sessionId, now);
+  const latest = Math.max(0, ...myLeases(ctx, now).map((lease) => lease.expiresAt));
+  return {
+    text: count === 0 ? 'Renewed 0 lease(s)' : `Renewed ${String(count)} lease(s) until ${iso(latest)}`,
+  };
+}
+
+const lease: ToolHandler = (ctx, args, now) => {
+  switch (str(args, 'action')) {
+    case 'acquire':
+      return acquireLease(ctx, args, now);
+    case 'release':
+      return releaseLeases(ctx, args, now);
+    case 'check':
+      return checkLease(ctx, args, now);
+    case 'renew':
+      return renewLeases(ctx, now);
+    default:
+      return { isError: true, text: 'Invalid arguments: action is required' };
+  }
+};
+
+// ---------------------------------------------------------------- reading
+
+const conflictsTool: ToolHandler = (ctx, args, now) => {
+  const { repositoryId } = ctx.repo;
+  const sessionId = ctx.identity.sessionId;
+  const rawResource = str(args, 'resource');
+  const resource = rawResource !== undefined && rawResource !== '' ? resourcePath(ctx, rawResource) : undefined;
+
+  const overlaps = (theirs: string): boolean => resource === undefined || relateResources(resource, theirs) !== 'none';
+
+  const claims = ctx.conflicts.claims(repositoryId, now).filter((claim) => overlaps(claim.resource));
+  const between = ctx.conflicts
+    .between(repositoryId, now)
+    .filter((pair) => overlaps(pair.a.resource) || overlaps(pair.b.resource));
+  const mine = ctx.conflicts.evaluate(
+    repositoryId,
+    sessionId,
+    resource !== undefined ? [resource] : claimedResources(ctx.conflicts, repositoryId, sessionId, now),
+    now,
+  );
+
+  return {
+    text: JSON.stringify(
+      {
+        repositoryId,
+        mine,
+        between,
+        activeLeases: claims.filter((claim) => claim.kind === 'lease'),
+        liveIntents: claims.filter((claim) => claim.kind === 'intent'),
+      },
+      null,
+      2,
+    ),
+  };
+};
+
+const current: ToolHandler = async (ctx, args, now) => {
+  const { repositoryId } = ctx.repo;
+  const sessionId = ctx.identity.sessionId;
+  const rawResource = str(args, 'resource');
+  const resource = rawResource !== undefined && rawResource !== '' ? resourcePath(ctx, rawResource) : undefined;
+  const task = str(args, 'task');
+  const tokenBudget = num(args, 'tokenBudget') ?? 2000;
+
+  const mine = claimedResources(ctx.conflicts, repositoryId, sessionId, now);
+  const evaluated = ctx.conflicts.evaluate(
+    repositoryId,
+    sessionId,
+    [...new Set([...(resource !== undefined ? [resource] : []), ...mine])],
+    now,
+  );
+  const conflicts: ActiveConflict[] = evaluated.map((c) => ({
+    resource: c.myResource,
+    severity: c.severity,
+    agentId: c.claim.holderLabel,
+    message: c.message,
+  }));
+
+  const required: ContextObject[] = [];
+  if (resource !== undefined) {
+    const ids = new Set<string>();
+    for (const claim of ctx.conflicts.claims(repositoryId, now)) {
+      if (claim.kind !== 'intent' || claim.sessionId === sessionId) continue;
+      if (relateResources(resource, claim.resource) === 'none' || ids.has(claim.id)) continue;
+      ids.add(claim.id);
+      const obj = ctx.runtime.objects.getById(claim.id);
+      if (obj?.repositoryId === repositoryId) required.push(obj);
+    }
+  }
+
+  const session = ctx.runtime.rawSessions.requireById(sessionId);
+  const compiled = await ctx.runtime.context.assemble(
+    session,
+    {
+      repositoryId,
+      capsuleId: ctx.capsuleId,
+      maxTokens: tokenBudget,
+      ...(task !== undefined ? { task } : {}),
+      ...(resource !== undefined ? { resources: [resource] } : {}),
+    },
+    { maxTokens: tokenBudget, conflicts, required },
+  );
+  return { text: compiled.serialized };
+};
+
+const search: ToolHandler = (ctx, args) => {
+  const query = str(args, 'query') ?? '';
+  const limit = num(args, 'limit') ?? 10;
+  const types = (strings(args, 'types') ?? []).map((t) => t.toUpperCase());
+
+  // Over-fetch, then filter by type, so a type filter does not starve the result (LE-21).
+  const found = ctx.runtime.objects.searchFts(ctx.repo.repositoryId, query, limit * 5);
+  const results = (types.length > 0 ? found.filter((o) => types.includes(o.type)) : found).slice(0, limit);
+
+  return {
+    text: JSON.stringify(
+      {
+        count: results.length,
+        results: results.map((o) => ({
+          id: o.id,
+          type: o.type,
+          status: o.status,
+          resource: o.resource,
+          by: o.provenance.description,
+          content: o.content,
+          relations: ctx.runtime.relations.listAll(o.id),
+        })),
+      },
+      null,
+      2,
+    ),
+  };
+};
+
+/** An object of this repository, or undefined: other repositories' objects are not revealed. */
+function ownObject(ctx: LocalAgentContext, id: string): ContextObject | undefined {
+  const obj = ctx.runtime.objects.getById(id);
+  return obj?.repositoryId === ctx.repo.repositoryId ? obj : undefined;
+}
+
+const get: ToolHandler = (ctx, args) => {
+  const id = str(args, 'id') ?? '';
+  const obj = ownObject(ctx, id);
+  if (obj === undefined) return { isError: true, text: `Context object not found: ${id}` };
+  return { text: JSON.stringify({ ...obj, relations: ctx.runtime.relations.listAll(id) }, null, 2) };
+};
+
+// ---------------------------------------------------------------- handoff and resolve
+
+/** HandoffManager reads snake_case fields; events project camelCase ones. */
+export function formatHandoff(handoffs: HandoffManager, obj: ContextObject): string {
+  const content = obj.content;
+  if (content.kind !== 'handoff') return handoffs.formatCompactHandoff(obj);
+  const adapted = {
+    ...content,
+    ...(content.nextStep !== undefined ? { next_step: content.nextStep } : {}),
+    ...(content.knownIssues !== undefined ? { known_issues: content.knownIssues } : {}),
+  } as unknown as ContextObject['content'];
+  return handoffs.formatCompactHandoff({ ...obj, content: adapted });
+}
+
+/** True when the resolution was stored. */
+function resolveObject(ctx: LocalAgentContext, id: string): boolean {
+  return ctx.writer.write('context.resolved', { kind: 'context.resolved', objectId: id }).ok;
+}
+
+const handoff: ToolHandler = (ctx, args, now) => {
+  const handoffs = new HandoffManager(ctx.runtime.objects);
+  const { repositoryId } = ctx.repo;
+  const sessionId = ctx.identity.sessionId;
+
+  if (str(args, 'action') !== 'create') {
+    const latest = handoffs.getLatestHandoff(repositoryId);
+    return { text: latest === undefined ? 'No active handoff found for this repository.' : formatHandoff(handoffs, latest) };
+  }
+
+  const completed = strings(args, 'completed');
+  const remaining = strings(args, 'remaining');
+  const blockers = strings(args, 'blockers');
+  const knownIssues = strings(args, 'known_issues');
+  const nextStep = str(args, 'next_step');
+  const write = stored(
+    ctx.writer.write('handoff.created', {
+      kind: 'handoff.created',
+      summary: str(args, 'summary') ?? `Handoff from ${ctx.identity.label}`,
+      ...(completed !== undefined ? { completed } : {}),
+      ...(remaining !== undefined ? { remaining } : {}),
+      ...(nextStep !== undefined ? { nextStep } : {}),
+      ...(blockers !== undefined ? { blockers } : {}),
+      ...(knownIssues !== undefined ? { knownIssues } : {}),
+    }),
+  );
+  if (isFailure(write)) return write;
+
+  // Only after the handoff is stored: resolve my live intents and free my leases.
+  const intentIds = new Set(
+    ctx.conflicts
+      .claims(repositoryId, now)
+      .filter((claim) => claim.kind === 'intent' && claim.sessionId === sessionId)
+      .map((claim) => claim.id),
+  );
+  let unclosed = 0;
+  for (const id of intentIds) if (!resolveObject(ctx, id)) unclosed += 1;
+  for (const released of ctx.runtime.leases.release(repositoryId, sessionId, now)) leaseEvent(ctx, released, 'released');
+
+  const object = write.objects[0];
+  const compact = object !== undefined ? formatHandoff(handoffs, object) : '';
+  const warning = unclosed > 0 ? `\nWARNING: ${String(unclosed)} intent(s) could not be closed` : '';
+  return { text: `Handoff created [${createdId(write)}]\n${compact}${redactionNote(write)}${warning}` };
+};
+
+const resolve: ToolHandler = (ctx, args) => {
+  const id = str(args, 'id') ?? '';
+  const obj = ownObject(ctx, id);
+  if (obj === undefined) return { isError: true, text: `Cannot resolve [${id}]: no such object in this repository` };
+  if (!RESOLVABLE_TYPES.includes(obj.type)) {
+    return {
+      isError: true,
+      text: `Cannot resolve [${id}]: ${obj.type} objects cannot be resolved (only ${RESOLVABLE_TYPES.join(', ')})`,
+    };
+  }
+  const resolution = str(args, 'resolution');
+  const write = stored(
+    ctx.writer.write('context.resolved', {
+      kind: 'context.resolved',
+      objectId: id,
+      ...(resolution !== undefined ? { resolution } : {}),
+    }),
+  );
+  if (isFailure(write)) return write;
+  return { text: `Resolved [${id}]${redactionNote(write)}` };
+};
+
+/** Keyed by canonical tool name. */
+export const TOOL_HANDLERS: Record<string, ToolHandler> = {
+  context_search: search,
+  context_get: get,
+  context_current: current,
+  context_handoff: handoff,
+  context_report_decision: reportDecision,
+  context_report_intent: reportIntent,
+  context_report_placeholder: reportPlaceholder,
+  context_report_question: reportQuestion,
+  context_conflicts: conflictsTool,
+  context_lease: lease,
+  context_resolve: resolve,
+};

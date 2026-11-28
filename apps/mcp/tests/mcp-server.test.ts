@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { ContextRuntime } from '@context-workspace/runtime';
-import { McpServer, MCP_TOOLS } from '../src/mcp-server.js';
+import { McpServer, MCP_TOOLS } from '../src/legacy-cloud-mcp-server.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';

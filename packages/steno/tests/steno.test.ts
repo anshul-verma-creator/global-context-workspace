@@ -124,6 +124,46 @@ describe('Steno serializer + parser round-trip', () => {
   });
 });
 
+describe('Steno author line', () => {
+  it('round-trips an intent block with by and resources', () => {
+    const block = {
+      label: 'intent' as const,
+      id: 'i1',
+      text: 'queue retry',
+      resources: ['src/a.ts', 'src/b.ts'],
+      by: 'cursor (bob) #aaaa',
+    };
+    const serialized = serializeStenoDocument(makeDoc({ blocks: [block] }), new Map());
+    expect(serialized).toContain('  by: cursor (bob) #aaaa');
+    const parsed = parseStenoDocument(serialized);
+    expect(parsed.document?.blocks[0]).toEqual(block);
+  });
+
+  it('round-trips a handoff block with by', () => {
+    const block = { label: 'handoff' as const, id: 'h1', summary: 'done', by: 'claude (amy) #bbbb' };
+    const parsed = parseStenoDocument(serializeStenoDocument(makeDoc({ blocks: [block] }), new Map()));
+    expect(parsed.document?.blocks[0]).toEqual(block);
+  });
+});
+
+describe('Steno handoff lists with author', () => {
+  it('round-trips a handoff with done, remaining, issues and by', () => {
+    const block = {
+      label: 'handoff' as const,
+      id: 'h2',
+      summary: 'retry queue landed',
+      done: ['wrote queue', 'added tests'],
+      remaining: ['integration test'],
+      next: 'wire the worker',
+      blockers: ['none yet'],
+      issues: ['flaky timer', 'slow startup'],
+      by: 'cursor (bob) #aaaa',
+    };
+    const parsed = parseStenoDocument(serializeStenoDocument(makeDoc({ blocks: [block] }), new Map()));
+    expect(parsed.document?.blocks[0]).toEqual(block);
+  });
+});
+
 describe('Alias dictionary', () => {
   it('does not alias short strings', () => {
     const mgr = new AliasDictionaryManager('session', 1, 2);

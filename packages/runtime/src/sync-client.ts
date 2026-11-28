@@ -8,9 +8,10 @@ export function storedEventToContextEvent(stored: StoredEvent): ContextEvent {
   return {
     eventId: stored.eventId,
     protocolVersion: 1,
-    workspaceId: 'ws_default',
-    userId: 'user_default',
-    deviceId: 'device_default',
+    workspaceId: stored.workspaceId,
+    userId: stored.userId,
+    deviceId: stored.deviceId,
+    ...(stored.agentId !== undefined ? { agentId: stored.agentId } : {}),
     type: stored.type as any,
     source: stored.source as any,
     visibility: stored.visibility as any,
@@ -264,14 +265,22 @@ export class OfflineSynchronizer {
   async reconcile(
     repositoryId: string,
     sinceTimestamp = 0,
-  ): Promise<{ fetched: number; newlyInserted: number }> {
+  ): Promise<{ fetched: number; newlyInserted: number; rejected: number }> {
     const remoteEvents = await this.client.fetchRemoteEvents(repositoryId, { since: sinceTimestamp });
 
     let newlyInserted = 0;
+    let rejected = 0;
     for (const event of remoteEvents) {
-      const inserted = this.eventsStore.insertIdempotent(event);
-      if (inserted) {
-        newlyInserted++;
+      try {
+        if (this.eventsStore.insertIdempotent(event)) {
+          newlyInserted++;
+        }
+      } catch (err) {
+        rejected++;
+        log.warn('Remote event rejected during reconciliation, skipping', {
+          eventId: event.eventId,
+          error: String(err),
+        });
       }
     }
 
@@ -279,8 +288,9 @@ export class OfflineSynchronizer {
       repositoryId,
       fetched: String(remoteEvents.length),
       newlyInserted: String(newlyInserted),
+      rejected: String(rejected),
     });
 
-    return { fetched: remoteEvents.length, newlyInserted };
+    return { fetched: remoteEvents.length, newlyInserted, rejected };
   }
 }

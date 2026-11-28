@@ -1,5 +1,7 @@
 # Global Context Workspace — Production Deployment Guide
 
+> **Status note (2026-11-12).** This guide was written ahead of the code. Statements marked "Planned, not implemented" describe behaviour that no code in this repository provides; see `docs/BUILD_STATUS.md` for the evidence and the `LE-xx` ids (`docs/superpowers/plans/2026-11-12-loose-ends-roadmap.md`). Nothing in this guide has been followed end to end on a clean machine yet.
+
 ## Overview
 
 The Global Context Workspace is a local-first, multi-agent coordination and context synthesis platform. This guide covers deploying the server cluster, configuring production databases (PostgreSQL with `pgvector` and Redis 7), establishing high availability, running automated migrations, setting up health and readiness probes, and performing backup and disaster recovery.
@@ -113,14 +115,14 @@ checkpoint_completion_target = 0.9
 Migrations execute automatically upon server startup:
 - Initial schema: schema_migrations
 - Relational schema: repositories, capsules, sessions, events, context_objects, relations
-- Vector schema: HNSW index over embeddings (`vector(1536)`)
+- Vector schema: HNSW index over embeddings (`vector(1536)`) — **Planned, not implemented.** The server migrations (`apps/server/src/db/migrations.ts`) create no vector column or index and no code runs a vector query (LE-73). The `pgvector/pgvector:pg16` image in `docker-compose.yml` makes the extension available, but nothing uses it.
 - Inverted index: PostgreSQL Full-Text Search (tsvector)
 
 ---
 
 ## 4. Redis Configuration
 
-Redis handles live ephemeral state, event broadcast streams (`XADD`), and agent lease management.
+Redis handles live ephemeral state and event broadcast streams (`XADD`). The original text also said Redis handles agent lease management; leases are stored in PostgreSQL (`apps/server/src/leases/lease-engine.ts`), not Redis, so that part is **Planned, not implemented.**
 
 #### Recommended `redis.conf`
 ```ini
@@ -176,7 +178,7 @@ readinessProbe:
 
 ### Automated Backups
 
-Run the automated backup script daily via cron:
+Run the automated backup script daily via cron (the backup and restore scripts have never been run in an automated test, and `scripts/backup.sh` contains a default password, LE-76):
 
 ```bash
 0 2 * * * /app/scripts/backup.sh >> /var/log/context_backup.log 2>&1
@@ -200,14 +202,14 @@ To restore from a backup:
 ## 7. Security Best Practices
 
 1. **TLS / HTTPS**: Always terminate TLS using a reverse proxy (e.g. Nginx, Traefik, AWS ALB) in front of the Context Server.
-2. **Secret Filtering**: The server and agent run `@context-workspace/security` to scan for and redact credentials (AWS, OpenAI, Slack tokens, private keys) before persistence.
-3. **Repository Isolation**: Multi-tenant or cross-team environments must use repository-scoped tokens (`allowedRepositories`). Tokens targeting unauthorized repositories are rejected with HTTP 403.
-4. **Device Revocation**: Stolen or compromised laptops/nodes can be immediately revoked via `DeviceRegistry.revokeDevice()`, which instantly invalidates all associated tokens.
+2. **Secret Filtering**: The server and agent run `@context-workspace/security` to scan for and redact credentials (AWS, OpenAI, Slack tokens, private keys) before persistence. — Partly implemented: the server's event route filters events (`apps/server/src/routes/events.ts`). **Planned, not implemented.** for the agent side: context objects written through MCP tools skip the filter (LE-08).
+3. **Repository Isolation**: Multi-tenant or cross-team environments must use repository-scoped tokens (`allowedRepositories`). Tokens targeting unauthorized repositories are rejected with HTTP 403. — **Planned, not implemented.** `AuthorizationEngine` exists in `packages/security/src/auth.ts` and is tested as a library, but no server route calls it, so no route returns 403 for a repository mismatch and the server accepts any `repositoryId` it is sent (LE-60, LE-61).
+4. **Device Revocation**: Stolen or compromised laptops/nodes can be immediately revoked via `DeviceRegistry.revokeDevice()`, which instantly invalidates all associated tokens. — **Planned, not implemented.** `DeviceRegistry` is an in-memory `Map` used by no server or MCP process, so a revocation would not survive a restart (LE-61).
 
 ---
 
 ## 8. Observability & Logging
 
 1. **Structured JSON Logs**: All logs follow standard structured JSON with `timestamp`, `level`, `component`, and contextual metadata.
-2. **Prometheus Metrics**: Integrated `MetricsRegistry` captures throughput, query latencies, cache hit rates, and lease contentions.
-3. **Event Tracing**: `EventTracer` tracks parent-child event causal lineage across agents.
+2. **Prometheus Metrics**: Integrated `MetricsRegistry` captures throughput, query latencies, cache hit rates, and lease contentions. — **Planned, not implemented.** `MetricsRegistry` (`packages/shared/src/metrics.ts`) is not imported by any app and the server exposes no `/metrics` endpoint (LE-91).
+3. **Event Tracing**: `EventTracer` tracks parent-child event causal lineage across agents. — **Planned, not implemented.** `EventTracer` is used by no app (LE-91).

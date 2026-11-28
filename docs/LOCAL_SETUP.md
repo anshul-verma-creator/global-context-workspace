@@ -1,0 +1,169 @@
+# Local setup: connect your agents
+
+## What you get
+
+A local MCP server that lets different AI coding agents on one machine (for example Claude Code and Cursor) share memory about one repository and avoid editing the same file at once. Each agent starts its own `node apps/mcp/dist/cli.js` process over stdio. All processes read and write one SQLite database kept outside your repository. The server offers eleven tools: `context_search`, `context_get`, `context_current`, `context_handoff`, `context_report_decision`, `context_report_intent`, `context_report_placeholder`, `context_report_question`, `context_conflicts`, `context_lease` and `context_resolve`.
+
+Agents call the tools themselves; nothing captures their work passively yet (roadmap LE-50, LE-51). Paste the block from `docs/AGENT_INSTRUCTIONS.md` into your repository so they do.
+
+Nothing leaves your machine. This server does not talk to the cloud server.
+
+## Prerequisites
+
+- Node.js 22 or newer
+- pnpm 10 or newer
+- git
+
+## Build
+
+From the root of this repository:
+
+```sh
+pnpm install
+pnpm build
+```
+
+The server is then at `apps/mcp/dist/cli.js`. Every client below needs its absolute path. Print it:
+
+```sh
+node -e "console.log(require('path').resolve('apps/mcp/dist/cli.js'))"
+```
+
+On Windows, write the path with forward slashes in the configuration (`E:/code/context-workspace/apps/mcp/dist/cli.js`) so JSON and TOML need no escaping. In the blocks below, replace `/ABSOLUTE/PATH/TO` with the directory that holds this repository's checkout.
+
+The client must start the server with the repository you want to share as its working directory. Most clients do this by default.
+
+## Clients
+
+All four launch the same command: `node /ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js`, no arguments, over stdio. Restart the client (or reload its MCP servers) after changing its configuration.
+
+### Claude Code
+
+Add it from a terminal inside the repository you want to share:
+
+```sh
+claude mcp add --transport stdio context-workspace -- node /ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js
+```
+
+Or put this in `.mcp.json` at the repository root (Claude Code asks you to approve project servers the first time):
+
+```json
+{
+  "mcpServers": {
+    "context-workspace": {
+      "command": "node",
+      "args": ["/ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js"]
+    }
+  }
+}
+```
+
+Documentation used: https://code.claude.com/docs/en/mcp (checked 2026-11-28).
+
+### Cursor
+
+Put this in `.cursor/mcp.json` in the repository, or in `~/.cursor/mcp.json` to use it in every project:
+
+```json
+{
+  "mcpServers": {
+    "context-workspace": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["/ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js"]
+    }
+  }
+}
+```
+
+Documentation used: https://cursor.com/docs/context/mcp (checked 2026-11-28). The page's field table lists `type` as required for stdio servers while its examples leave it out; the block includes it.
+
+### Codex CLI
+
+Add it from a terminal:
+
+```sh
+codex mcp add context-workspace -- node /ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js
+```
+
+Or put this in `~/.codex/config.toml` (Codex reads `.codex/config.toml` inside a project only for trusted projects):
+
+```toml
+[mcp_servers.context-workspace]
+command = "node"
+args = ["/ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js"]
+```
+
+Documentation used: https://developers.openai.com/codex/mcp, which redirects to https://learn.chatgpt.com/docs/extend/mcp?surface=cli (checked 2026-11-28).
+
+### VS Code
+
+Put this in `.vscode/mcp.json` in the repository (or open "MCP: Open User Configuration" for your profile). The top-level key is `servers`, not `mcpServers`:
+
+```json
+{
+  "servers": {
+    "context-workspace": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["/ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js"]
+    }
+  }
+}
+```
+
+Documentation used: https://code.visualstudio.com/docs/agents/reference/mcp-configuration (checked 2026-11-28). That page says the "Local harness" is deprecated and will be removed in February 2027, and points newer setups to the Copilot harness, which uses an `mcpServers` format. If your VS Code build uses the Copilot harness, follow the linked page for the key name; the command and arguments stay the same.
+
+### Other clients
+
+Any client that can launch a stdio MCP server works: command `node`, one argument, the absolute path to `cli.js`. Use the client's own documentation for where the entry goes. To set an environment variable for the server, use the client's `env` setting for that server (a JSON object of names and values in the formats above; a `[mcp_servers.context-workspace.env]` table in Codex TOML).
+
+## Environment variables
+
+All are optional. Set them in the client's `env` for the server. Agents that should share memory must resolve to the same `CONTEXT_HOME` and the same repository.
+
+| Name | What it does | Default |
+|---|---|---|
+| `CONTEXT_HOME` | Directory that holds every repository's data. Agents must agree on it to see each other. | `RUNTIME_DATA_DIR` if set, otherwise `~/.context-runtime` |
+| `CONTEXT_DB_PATH` | Full path of the SQLite file, overriding the per-repository location below. | `<CONTEXT_HOME>/repos/<16 hex>/local.db` |
+| `CONTEXT_REPOSITORY_ID` | Forces the repository identity. Overrides `.context-workspace.json` and git. | not set |
+| `.context-workspace.json` | Not a variable: a JSON file committed at the repository root with a `repositoryId` string that overrides the git-derived identity (used when forks or mirrors must share one id). | none; when absent the id comes from the git remote |
+| `CONTEXT_USER` | Your user name in labels and events. | the operating-system user name |
+| `CONTEXT_DEVICE` | Your device name in labels and events. | the machine host name |
+| `CONTEXT_AGENT_KIND` | Names the agent (`claude-code`, `cursor`, ...). Lower-cased, non-alphanumerics become `-`. | the client name sent in the MCP `initialize` request, else `unknown-agent` |
+| `CONTEXT_CAPSULE_NAME` | Name of the capsule (work session) this process opens. | `<agent kind> <YYYY-MM-DDTHH:MM>` (UTC) |
+| `CONTEXT_WORKSPACE_ID` | Workspace id stamped on events. | `local` |
+
+Which repository is it? The server picks, in order: `CONTEXT_REPOSITORY_ID`; a `repositoryId` string in a `.context-workspace.json` file at the repository root; the canonical `origin` remote (or the first remote); a hash of the git common directory for a repository without a remote; a hash of the working directory outside git. Subdirectories and git worktrees of one repository resolve to the same identity. To pin an identity in the repository, create `.context-workspace.json`:
+
+```json
+{ "repositoryId": "acme-payments" }
+```
+
+## Where data lives
+
+`~/.context-runtime/repos/<16 hex>/local.db`, where the 16 hex digits are the start of the SHA-256 of the repository identity. With `CONTEXT_HOME` set it is `<CONTEXT_HOME>/repos/<16 hex>/local.db`. Next to it, `repo.meta` records which repository and root paths the directory belongs to, so you can find it later.
+
+Nothing is written inside your repository. In particular there is no `.context/` folder.
+
+## Check it works
+
+Run this yourself with two different clients open on the same repository. Call them A and B. Tell each agent what to do in plain words; the tool names are only for checking what happened.
+
+1. Both clients list 11 tools from `context-workspace`, with the names above (underscores).
+2. A reports a decision (`context_report_decision`). In B, `context_current` shows it, labelled with A's agent name.
+3. A reports an intent on a file (`context_report_intent`). B reports an intent on the same file and the reply carries a `WARNING:` line about A.
+4. A takes a lease on that file (`context_lease`, action `acquire`). B tries to lease the same file and the reply starts with `BLOCKED:`.
+5. B's agent really does decline to edit the file after `BLOCKED:`. Ask it to change the file and watch.
+6. A writes a handoff (`context_handoff`, action `create`). B's lease on the file now succeeds.
+7. B calls `context_handoff` with action `get` and sees A's handoff.
+8. Close A's client. In B, `context_conflicts` shows none of A's leases.
+
+Note any client that rejects a tool name or the protocol version in step 1. Record the results in `docs/BUILD_STATUS.md` under "Local multi-agent — real clients".
+
+## Troubleshooting
+
+- **The client shows no tools or a startup error.** Run `node /ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js` in a terminal inside the repository. It should sit silent, waiting for input. Anything it logs goes to stderr; stdout carries only protocol messages. If the file is missing, run `pnpm build` again.
+- **A `.context/` folder from an older version.** It is no longer used. If `.context/context.db` exists in the repository the server prints a note to stderr that it is ignoring it. Nothing is migrated; delete the folder when you no longer need it.
+- **Two agents do not see each other.** Almost always one of two causes. Different `CONTEXT_HOME` values: compare what each client's MCP configuration sets, because an unset value means `~/.context-runtime`. Or different repositories: the agents resolved different identities, for example one has a `CONTEXT_REPOSITORY_ID` or a `.context-workspace.json` and the other does not, or the two checkouts have different remotes. Set the same `CONTEXT_REPOSITORY_ID` for both, or commit one `.context-workspace.json`.
+- **Leases of a crashed agent stay for a while.** A clean exit releases them at once. If a client is killed outright, its leases expire on their own time limit (15 minutes unless the agent asked for a different `ttlMs`).

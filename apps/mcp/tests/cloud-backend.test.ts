@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, afterAll } from 'vitest';
 import postgres from 'postgres';
 import { CloudBackend } from '../src/cloud-backend.js';
 import { ContextRuntime } from '@context-workspace/runtime';
@@ -10,20 +10,23 @@ const TEST_DATABASE_URL =
   process.env['DATABASE_URL'] ??
   'postgresql://context_admin:context_secure_password@localhost:5432/context_workspace';
 
-describe('CloudBackend PostgreSQL prepared statements and migrations', () => {
-  let isPgAvailable = false;
-  let rawSql: postgres.Sql | undefined;
+// Probe Postgres once; the suite is reported as skipped when it is unreachable.
+async function probePostgres(): Promise<{ available: boolean; sql: postgres.Sql | undefined }> {
+  const sql = postgres(TEST_DATABASE_URL, { connect_timeout: 3, max: 1 });
+  try {
+    await sql`SELECT 1`;
+    return { available: true, sql };
+  } catch {
+    await sql.end({ timeout: 0 }).catch(() => undefined);
+    return { available: false, sql: undefined };
+  }
+}
 
-  beforeAll(async () => {
-    try {
-      rawSql = postgres(TEST_DATABASE_URL, { connect_timeout: 3, max: 1 });
-      await rawSql`SELECT 1`;
-      isPgAvailable = true;
-    } catch {
-      isPgAvailable = false;
-    }
-  });
+const probe = await probePostgres();
+const pgAvailable: boolean = probe.available;
+const rawSql = probe.sql;
 
+describe.skipIf(!pgAvailable)('CloudBackend PostgreSQL prepared statements and migrations', () => {
   afterAll(async () => {
     if (rawSql) {
       await rawSql.end();
@@ -31,10 +34,7 @@ describe('CloudBackend PostgreSQL prepared statements and migrations', () => {
   });
 
   it('1. Reproduces: multi-command SQL in a prepared statement throws cannot insert multiple commands into a prepared statement', async () => {
-    if (!isPgAvailable || !rawSql) {
-      console.warn('PostgreSQL not available; skipping reproduction assertion');
-      return;
-    }
+    if (!rawSql) throw new Error('unreachable: suite is skipped without Postgres');
 
     let caughtError: any = null;
     try {
@@ -53,9 +53,7 @@ describe('CloudBackend PostgreSQL prepared statements and migrations', () => {
   });
 
   it('2. Fix verification: individual prepared statements succeed without error', async () => {
-    if (!isPgAvailable || !rawSql) {
-      return;
-    }
+    if (!rawSql) throw new Error('unreachable: suite is skipped without Postgres');
 
     // Executed as separate statements
     await rawSql`CREATE TABLE IF NOT EXISTS _test_repro_fixed (id INT)`;
@@ -66,10 +64,6 @@ describe('CloudBackend PostgreSQL prepared statements and migrations', () => {
   });
 
   it('3. CloudBackend.init() succeeds and applies migrations against PostgreSQL without prepared statement errors', async () => {
-    if (!isPgAvailable) {
-      return;
-    }
-
     const backend = new CloudBackend({
       databaseUrl: TEST_DATABASE_URL,
     });
@@ -85,10 +79,6 @@ describe('CloudBackend PostgreSQL prepared statements and migrations', () => {
   });
 
   it('4. CloudBackend full cycle (persist, sync, lease) against PostgreSQL', async () => {
-    if (!isPgAvailable) {
-      return;
-    }
-
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-cloud-test-'));
     const dbPath = path.join(tmpDir, 'test.db');
     const runtime = new ContextRuntime({ dbPath });

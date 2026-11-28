@@ -157,6 +157,8 @@ describe('Phase 25 — End-to-End Multi-Agent Coordination', () => {
       sessionId: sessionA.id,
       agentId: 'agent-alice',
       workspaceId: WORKSPACE_ID,
+      userId: 'user_test',
+      deviceId: 'device_test',
       clientSequence: 1,
       timestamp: Date.now(),
       payload: { note: 'Refactor session authorization' },
@@ -217,6 +219,8 @@ describe('Phase 25 — End-to-End Multi-Agent Coordination', () => {
       sessionId: sessionA.id,
       agentId: 'agent-alice',
       workspaceId: WORKSPACE_ID,
+      userId: 'user_test',
+      deviceId: 'device_test',
       clientSequence: 2,
       timestamp: Date.now(),
       payload: {

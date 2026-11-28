@@ -1,22 +1,23 @@
-import { describe, it, expect } from 'vitest';
+import { it, expect } from 'vitest';
+import { LIVE_URL, liveDescribe } from './live-env.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { ContextRuntime } from '@context-workspace/runtime';
 import { TokenManager, DeviceRegistry, AuthorizationEngine } from '@context-workspace/security';
-import { BackupManager } from '../src/backup-manager.js';
+import { BackupManager } from '../../src/backup-manager.js';
 import { PROTOCOL_VERSION, EventTypes, EventVisibility, EventSources } from '@context-workspace/protocol';
 import { DecisionValidityResolver } from '@context-workspace/retrieval';
 
-describe('Independent Verification — Live Running Services & Integration', () => {
+liveDescribe('Independent Verification — Live Running Services & Integration', () => {
   it('verifies live HTTP server /health and /ready endpoints', async () => {
-    const healthRes = await fetch('http://localhost:3000/health');
+    const healthRes = await fetch(`${LIVE_URL}/health`);
     expect(healthRes.status).toBe(200);
     const healthJson = (await healthRes.json()) as { status: string; timestamp: number };
     expect(healthJson.status).toBe('ok');
     expect(healthJson.timestamp).toBeGreaterThan(0);
 
-    const readyRes = await fetch('http://localhost:3000/ready');
+    const readyRes = await fetch(`${LIVE_URL}/ready`);
     expect(readyRes.status).toBe(200);
     const readyJson = (await readyRes.json()) as { status: string; timestamp: number };
     expect(readyJson.status).toBe('ready');
@@ -43,7 +44,7 @@ describe('Independent Verification — Live Running Services & Integration', () 
       },
     };
 
-    const ingestRes = await fetch('http://localhost:3000/api/v1/events', {
+    const ingestRes = await fetch(`${LIVE_URL}/api/v1/events`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ events: [baseEvent] }),
@@ -53,7 +54,7 @@ describe('Independent Verification — Live Running Services & Integration', () 
     const ingestJson = (await ingestRes.json()) as { results: Array<{ eventId: string; status: string }> };
     expect(ingestJson.results[0]?.status).toBe('stored');
 
-    const fetchRes = await fetch('http://localhost:3000/api/v1/events?repositoryId=repo_live_e2e');
+    const fetchRes = await fetch(`${LIVE_URL}/api/v1/events?repositoryId=repo_live_e2e`);
     expect(fetchRes.status).toBe(200);
     const fetchJson = (await fetchRes.json()) as { events: Array<{ eventId: string }> };
     const found = fetchJson.events.some((e) => e.eventId === eventId);
@@ -95,7 +96,7 @@ describe('Independent Verification — Live Running Services & Integration', () 
       const stored = runtime.events.getById(item.eventId);
       if (!stored) continue;
 
-      const resp = await fetch('http://localhost:3000/api/v1/events', {
+      const resp = await fetch(`${LIVE_URL}/api/v1/events`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -129,7 +130,7 @@ describe('Independent Verification — Live Running Services & Integration', () 
     const resource = `src/routes/payment_${Date.now()}.ts`;
 
     // Agent 1 acquires lease
-    const acquire1 = await fetch('http://localhost:3000/api/v1/leases', {
+    const acquire1 = await fetch(`${LIVE_URL}/api/v1/leases`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -145,7 +146,7 @@ describe('Independent Verification — Live Running Services & Integration', () 
     expect(json1.lease.id).toBeDefined();
 
     // Agent 2 attempts to acquire same resource -> 409 Conflict
-    const acquire2 = await fetch('http://localhost:3000/api/v1/leases', {
+    const acquire2 = await fetch(`${LIVE_URL}/api/v1/leases`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -159,13 +160,13 @@ describe('Independent Verification — Live Running Services & Integration', () 
     expect(acquire2.status).toBe(409);
 
     // Agent 1 releases lease with required holderId query parameter
-    const releaseRes = await fetch(`http://localhost:3000/api/v1/leases/${json1.lease.id}?holderId=agent-alice`, {
+    const releaseRes = await fetch(`${LIVE_URL}/api/v1/leases/${json1.lease.id}?holderId=agent-alice`, {
       method: 'DELETE',
     });
     expect(releaseRes.status).toBe(204);
 
     // Agent 2 can now acquire successfully
-    const acquire3 = await fetch('http://localhost:3000/api/v1/leases', {
+    const acquire3 = await fetch(`${LIVE_URL}/api/v1/leases`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

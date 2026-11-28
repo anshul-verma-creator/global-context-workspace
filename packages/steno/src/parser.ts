@@ -174,6 +174,7 @@ function parseBlock(lines: string[], startLine: number): BlockResult | null {
           text: firstText,
           ...opt('id', id),
           ...opt('resources', sub('files')?.split(', ')),
+          ...opt('by', sub('by')),
         },
         nextLine,
       };
@@ -275,6 +276,7 @@ function parseBlock(lines: string[], startLine: number): BlockResult | null {
           ...opt('next', sub('next')),
           ...opt('blockers', list('blockers')),
           ...opt('issues', list('issues')),
+          ...opt('by', sub('by')),
         },
         nextLine,
       };

@@ -178,7 +178,6 @@ Found during milestone M1 and not in the roadmap yet:
 - `SUPPORTED_PROTOCOL_VERSIONS` in `apps/mcp/src/tool-definitions.ts` has not been checked against the current MCP specification.
 - `pnpm typecheck` does not check `packages/e2e-tests/tests`: that package's tsconfig includes only `src`.
 - The legacy cloud MCP server (`apps/mcp/src/legacy-cloud-mcp-server.ts`, used by `apps/mcp/src/http.ts`) still has the old behaviour until milestone M3.
-- The `context_lease` tool description says the default TTL is 60000 ms; the code uses 900000 ms (`LEASE_DEFAULT_TTL_MS` in `packages/database/src/leases-store.ts`, used by `apps/mcp/src/tool-handlers.ts`).
 
 Still open and most relevant to trust today:
 

@@ -6,6 +6,8 @@
  * for argument validation (see arg-validation.ts).
  */
 
+import { LEASE_DEFAULT_TTL_MS } from '@context-workspace/database';
+
 export interface JsonPropertySchema {
   type: 'string' | 'number' | 'boolean' | 'array';
   description?: string;
@@ -201,7 +203,7 @@ export const LOCAL_TOOLS: ToolDef[] = [
           type: 'number',
           minimum: 10000,
           maximum: 3600000,
-          description: 'Lease TTL in ms (default: 60000)',
+          description: `Lease TTL in ms (default: ${String(LEASE_DEFAULT_TTL_MS)}, 15 minutes)`,
         },
         confirmed: { type: 'boolean', description: 'Set to true only after the developer has confirmed' },
       },

@@ -127,6 +127,7 @@ All are optional. Set them in the client's `env` for the server. Agents that sho
 | `CONTEXT_HOME` | Directory that holds every repository's data. Agents must agree on it to see each other. | `RUNTIME_DATA_DIR` if set, otherwise `~/.context-runtime` |
 | `CONTEXT_DB_PATH` | Full path of the SQLite file, overriding the per-repository location below. | `<CONTEXT_HOME>/repos/<16 hex>/local.db` |
 | `CONTEXT_REPOSITORY_ID` | Forces the repository identity. Overrides `.context-workspace.json` and git. | not set |
+| `.context-workspace.json` | Not a variable: a JSON file committed at the repository root with a `repositoryId` string that overrides the git-derived identity (used when forks or mirrors must share one id). | none; when absent the id comes from the git remote |
 | `CONTEXT_USER` | Your user name in labels and events. | the operating-system user name |
 | `CONTEXT_DEVICE` | Your device name in labels and events. | the machine host name |
 | `CONTEXT_AGENT_KIND` | Names the agent (`claude-code`, `cursor`, ...). Lower-cased, non-alphanumerics become `-`. | the client name sent in the MCP `initialize` request, else `unknown-agent` |

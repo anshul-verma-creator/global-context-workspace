@@ -1,20 +1,68 @@
 # Global Context Workspace — Build Status
 
-_Last updated: 2026-11-12, against commit `8c66690` (code state is the same as `193c840` plus lint, test gating, `.env.production.example` and CI)._
+_Last updated: 2026-11-28, against commit `e2fee5c` (the code of milestone M1; the commit that adds this update changes documentation only)._
 
-This document replaces an earlier version that claimed all 30 phases were complete and 202 of 202 tests passing. That claim was not true. Everything below is taken from commands run on 2026-11-12 or from reading the cited file. Where a number appears it was pasted from command output, not typed.
+This document replaces an earlier version that claimed all 30 phases were complete and 202 of 202 tests passing. That claim was not true. Everything below is taken from commands run on 2026-11-12 or 2026-11-28, or from reading the cited file. Where a number appears it was pasted from command output, not typed.
 
 The audit behind the status words is `docs/superpowers/plans/2026-11-12-loose-ends-roadmap.md`. Its `LE-xx` ids are used below.
 
 ## Current state
 
 - Current phase: Build Plan phases 0 to 30 have been built in some form. None of the later phases is closed against its acceptance criteria except where the matrix says `Working`.
-- Milestone in progress: M0 (tests, lint and this document tell the truth). Next is M1 (see "Next step").
-- Release state: not releasable. The cloud server has no authentication (LE-60) and nothing connects a local runtime to it (LE-63).
+- Milestone: M0 and M1 are implemented and tested (M0 closes when CI is green on GitHub). M1 is proven by real-process tests; it has not yet been run with two real clients (see "Local multi-agent — real clients"). Next is M2 or M3 (see "Next step").
+- Release state: the local multi-agent server is usable on one machine (`docs/LOCAL_SETUP.md`). The cloud server is not releasable: it has no authentication (LE-60) and nothing connects a local runtime to it (LE-63).
 
 ## Tests run
 
-### 2026-11-12
+### 2026-11-28 (current)
+
+Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. The grep keeps the `skipped` counts, so skips are visible. Output, verbatim (ANSI colour codes removed):
+
+```text
+packages/shared test:  Test Files  3 passed (3)
+packages/shared test:       Tests  53 passed (53)
+packages/protocol test:  Test Files  1 passed (1)
+packages/protocol test:       Tests  17 passed (17)
+packages/steno test:  Test Files  1 passed (1)
+packages/steno test:       Tests  15 passed (15)
+packages/security test:  Test Files  2 passed (2)
+packages/security test:       Tests  26 passed (26)
+packages/database test:  Test Files  2 passed (2)
+packages/database test:       Tests  47 passed (47)
+packages/events test:  Test Files  3 passed (3)
+packages/events test:       Tests  30 passed (30)
+packages/retrieval test:  Test Files  1 passed (1)
+packages/retrieval test:       Tests  23 passed (23)
+packages/context-compiler test:  Test Files  1 passed (1)
+packages/context-compiler test:       Tests  21 passed (21)
+apps/server test:  Test Files  1 passed (1)
+apps/server test:       Tests  14 passed (14)
+packages/runtime test:  Test Files  7 passed (7)
+packages/runtime test:       Tests  80 passed (80)
+apps/vscode-extension test:  Test Files  1 passed (1)
+apps/vscode-extension test:       Tests  3 passed (3)
+apps/mcp test:  Test Files  6 passed | 1 skipped (7)
+apps/mcp test:       Tests  102 passed | 4 skipped (106)
+packages/e2e-tests test:  Test Files  8 passed | 2 skipped (10)
+packages/e2e-tests test:       Tests  62 passed | 13 skipped (75)
+```
+
+Totals, summed from the output above with `awk` (not typed by hand): 37 test files passed, 3 skipped; 493 tests passed, 17 skipped, 510 total.
+
+The 17 skipped tests are the same two groups as before:
+
+- 13 in `packages/e2e-tests/tests/live/`. They need a running server with PostgreSQL and Redis and run only when `CONTEXT_LIVE_URL` is set.
+- 4 in `apps/mcp/tests/cloud-backend.test.ts`. They run only when PostgreSQL is reachable.
+
+So no test in this repository has been run against a real PostgreSQL or Redis as of this date (LE-35). The local multi-agent tests in `packages/e2e-tests/tests/local-multi-agent.test.ts` do not use fakes: each agent is a separate `node apps/mcp/dist/cli.js` process sharing one `CONTEXT_HOME`.
+
+Other commands run on 2026-11-28, all exit 0: `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`. `pnpm typecheck` does not check `packages/e2e-tests/tests` (see Known issues). The CI workflow `.github/workflows/ci.yml` runs the same sequence on `ubuntu-latest` and `windows-latest`. It has not yet run on GitHub.
+
+### History
+
+The earlier block, from before milestone M1. Superseded by the one above; kept for comparison.
+
+#### 2026-11-12
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. The grep keeps the `skipped` counts, so skips are visible. Output, verbatim (ANSI colour codes removed):
 
@@ -72,31 +120,31 @@ A phase takes the status of its weakest required part. The evidence line names t
 | Phase | Name | Status | Evidence |
 |---|---|---|---|
 | 0 | Project foundation | Working | `pnpm build`, `typecheck`, `lint` and `test` exit 0 (CI in `.github/workflows/ci.yml`). Weakest part: `docker-compose.yml` exists but was not started in this audit, and there is no `infra/` directory (LE-40). |
-| 1 | Protocol package | Library only | `packages/protocol/src/validation.ts` (17 tests). Nothing at runtime calls `validateContextEvent`; the server's event route uses a zod body check instead (`apps/server/src/routes/events.ts`, LE-72). |
-| 2 | Local SQLite runtime | Library only | `packages/database` (33 tests). `apps/mcp/src/cli.ts` writes only repositories, context objects and relations; nothing in an app writes events, outbox rows, capsules or sessions (LE-14, LE-23). No repository discovery; the database path is `cwd/.context/context.db` (LE-06). |
+| 1 | Protocol package | Library only | `packages/protocol/src/validation.ts` (17 tests). Checked again 2026-11-28: nothing at runtime calls `validateContextEvent` (neither `ContextWriter` nor the server's event route, which uses a zod body check, LE-72); it is called only in tests. |
+| 2 | Local SQLite runtime | Working | `apps/mcp/src/local-agent-context.ts` (run by `cli.js`) discovers the repository (`packages/runtime/src/repo-identity.ts`), opens `<CONTEXT_HOME>/repos/<16 hex>/local.db` in WAL mode, and writes repository, capsule, session, events, outbox rows, context objects and relations through `ContextWriter`. Tests: `packages/database/tests/database.test.ts` (events by session, outbox reset on restart), `packages/e2e-tests/tests/local-multi-agent.test.ts` ("data survives restart", "agent in a subdirectory sees the repo", "agents in two worktrees share and collide"). The outbox is filled but never drained (phase 8, LE-63). |
 | 3 | Raw chunk storage | Library only | `packages/events/src/chunk-store.ts`; imported only by `packages/events/tests/events.test.ts` (LE-54). |
 | 4 | Event normalization | Library only | `packages/events/src/adapters/*` (`packages/events/tests/agent-adapter.test.ts`) reshape event objects; no app imports them and nothing watches files, Git or a terminal (LE-50). |
-| 5 | Secret filtering | Library only | `packages/security/src/secret-filter.ts`; applied on server ingestion (`apps/server/src/routes/events.ts`, test "blocks events containing secrets and stores safe events"). Weakest part: MCP writes skip it (LE-08), and the server passes `{}` so no workspace configuration is ever loaded. |
+| 5 | Secret filtering | Library only | `packages/security/src/secret-filter.ts`; applied on server ingestion (`apps/server/src/routes/events.ts`) and now on every MCP write through `ContextWriter` (`packages/runtime/tests/context-writer.test.ts`, "redacts an AWS key before anything is stored"; LE-08 closed). Weakest part: "support workspace configuration" is not met, because the server passes `{}` to the filter so no workspace configuration is ever loaded. |
 | 6 | Cloud Context Server | Library only | `apps/server/src/routes/events.ts` POST/GET `/api/v1/events` (14 tests, mocks). Weakest part: no code sends events to it from a runtime (`SyncClient` is constructed only in tests, LE-63) and the server has no authentication or repository authorization (LE-60). |
 | 7 | Redis realtime system | Library only | `apps/server/src/redis/event-stream.ts` and `routes/realtime.ts` (mocks). Weakest part: live state is never written outside the unwired `StateRebuilder`; the WebSocket polls Redis every 500 ms with no subscribe, ack or auth (LE-71). |
 | 8 | Offline synchronization | Library only | `packages/runtime/src/outbox-processor.ts`, `sync-client.ts` (tested in `offline-sync.test.ts`). Default delivery function returns `false` and `SyncClient` is constructed by no app (LE-63); sync sends fixed `ws_default`/`user_default`/`device_default` identity (LE-64). |
-| 9 | Capsules and session attachment | Library only | `packages/runtime/src/session-manager.ts`, `packages/database/src/capsules-store.ts`. No app creates capsules or sessions (LE-23); every MCP session is `mcp-agent` (LE-10); capsules are not named after the native chat (LE-56). |
+| 9 | Capsules and session attachment | Stub | Repository detection, capsule creation and session open now run in `apps/mcp/src/local-agent-context.ts`; each agent process gets its own session identity (`local-multi-agent.test.ts`, "two different agents share memory"; `packages/runtime/tests/runtime.test.ts`, "multiple sessions in same repo do not interfere"), which meets the acceptance sentence. Weakest part: capsule matching and naming from the native chat are not implemented (LE-56): every process creates a new capsule named from the agent kind and the time (or `CONTEXT_CAPSULE_NAME`), `findOrCreate` is not called, and capsule relationships and lifecycle are not used. |
 | 10 | Live repository state | Library only | `apps/server/src/redis/state-rebuilder.ts` (mock test in `server.test.ts`); exported but never constructed by the server, so the live-state endpoint returns nothing a running server wrote. |
-| 11 | Lease/conflict engine | Stub | Local path: `apps/mcp/src/mcp-server.ts` keeps leases in a per-process `Map`, so two agent processes are both granted the same file (LE-01); `context.conflicts` always returns `activeConflicts: []` (LE-02). Server path: `apps/server/src/leases/lease-engine.ts` (mocks only), severity always `high`, check-then-insert (LE-70), no conflict events published. |
-| 12 | Context objects | Stub | Create, retrieve, relate and supersede work through the MCP tools (`mcp-server.ts`, `packages/database`). Weakest part: provenance is invented (`gen-<id>`) and no event is recorded, so a decision cannot be traced to a source event (LE-14). |
-| 13 | Deterministic context promotion | Missing | Only the promotion thresholds exist (`packages/context-compiler/src/promotion.ts`, `checkPromotion` called by no app, LE-53). No code derives decision, intent, error or test candidates from events; only `extractPlaceholderFromEvent` exists. |
-| 14 | Placeholder system | Library only | `packages/runtime/src/placeholders.ts`; `report_placeholder` registers one and retrieval returns status and intended replacement (`mcp-server.ts` lines 812-826). Weakest part: content scanning is fed by nothing (LE-52) and no tool calls `transition`, so placeholders never resolve (LE-18). |
-| 15 | Handoff system | Working | `packages/runtime/src/handoffs.ts`, used by `context.handoff` in `apps/mcp/src/mcp-server.ts`; tested in `placeholders-handoffs.test.ts` and `mcp-server.test.ts`. |
-| 16 | Retrieval engine | Missing | Stages 1 to 3 and reranking run locally (`packages/retrieval/src/retrieval-engine.ts`, used by `context.current`). Weakest part: no PostgreSQL full-text stage and no pgvector stage; Postgres migrations create no vector column or index (LE-73). Exact-resource matches from stage 2 are not added to candidates (LE-19). |
+| 11 | Lease/conflict engine | Stub | Local path works across processes: durable leases with TTL, renew, release, resource normalization and severity rules (`packages/database/src/leases-store.ts`, `packages/runtime/src/conflict-engine.ts`, `apps/mcp/src/tool-handlers.ts`). Tests: `local-multi-agent.test.ts` ("second agent is blocked on a leased file", "spelling variants collide", "lease race, 20 rounds", "killed agent's lease expires", "clean exit frees leases at once"). Weakest part: no conflict events are written by the local engine or published by the server's `apps/server/src/leases/lease-engine.ts` (mocks only, check-then-insert, LE-70); conflicts reach agents as `BLOCKED:`/`WARNING:` text on the next tool call (`apps/mcp/src/notices.ts`), not as events. |
+| 12 | Context objects | Working | A decision is created, retrieved, related to resources, superseded and traced to its source event: `ContextWriter` stores the event first and `projectEvent` (`packages/events/src/projector.ts`) derives the object with `provenance.sourceEventIds`. Tests: `packages/events/tests/projector.test.ts`, `packages/runtime/tests/context-writer.test.ts`, `apps/mcp/tests/local-mcp-server.test.ts` (supersession through `supersedesId`). LE-14 closed. |
+| 13 | Deterministic context promotion | Missing | What works: declared intents, decisions, questions, assumptions, placeholders, handoffs and tasks become objects deterministically (`packages/events/src/projector.ts`, `projector.test.ts`), and `requiresConfirmation` is stored on decisions. What does not: no rule produces error or test candidates from events, and `checkPromotion` (`packages/context-compiler/src/promotion.ts`) is still called by no app (LE-53), so nothing is promoted or confirmed. The missing error and test rules decide the status. |
+| 14 | Placeholder system | Library only | Agent declarations work: `context_report_placeholder` registers one, retrieval returns its status and intended replacement (`packages/runtime/src/placeholders.ts`, `apps/mcp/src/tool-handlers.ts`), and `context_resolve` marks it resolved (`local-mcp-server.test.ts`). Weakest part: static/code-signal detection is not wired, since `scanContentForPlaceholders` is fed by nothing (LE-52); `PlaceholderManager.transition` and the candidate and confirmed states are never reached. |
+| 15 | Handoff system | Working | `packages/runtime/src/handoffs.ts`, used by `context_handoff` in `apps/mcp/src/tool-handlers.ts`. Agent A creates a handoff and agent B retrieves it, across real processes and across a restart (`local-multi-agent.test.ts`, "data survives restart"; `packages/runtime/tests/placeholders-handoffs.test.ts`). |
+| 16 | Retrieval engine | Missing | Stages 1 to 3 and reranking run locally (`packages/retrieval/src/retrieval-engine.ts`, used by `context_current` and `context_search`). Exact-resource matches are now added to candidates, scoped and type-filtered (LE-19 closed; `packages/retrieval/tests/retrieval.test.ts`, "adds exact resource matches that the scope stage missed"). Weakest part, unchanged: no PostgreSQL full-text stage and no pgvector stage; Postgres migrations create no vector column or index (LE-73). |
 | 17 | Retrieval evaluation | Missing | No evaluation dataset or reproducible benchmark; telemetry records no precision or recall (LE-80). |
-| 18 | Context compiler | Stub | `packages/context-compiler/src/compiler.ts`, used by `RuntimeContextAssembler` and so by `context.current` (12 tests). Known defect against the acceptance criterion: the budget is checked on per-block previews and the final output is measured but not enforced, so the roadmap's experiment saw a budget of 200 return about 251 tokens (LE-11, EXP S1.20, not re-run here; confirmed by reading `compiler.ts`); token counts are characters / 4 (LE-82). |
+| 18 | Context compiler | Working | `packages/context-compiler/src/compiler.ts`, used by `context_current`. The budget is checked on the real output; the roadmap's 200-to-251 case is pinned by `packages/context-compiler/tests/compiler.test.ts` ("never exceeds maxTokens when candidates are large (regression: 200 -> 251)"); omissions are reported (`omittedCount`, `overBudget`) and required context is kept. Token counts remain `characters / 4` behind an injectable estimator (LE-82, listed under Known issues). LE-11 closed. |
 | 19 | Context Steno | Library only | Serializer and parser are used by the compiler and MCP and round-trip in `packages/steno/tests` (12 tests). Weakest part: the alias dictionary is created and ignored by the compiler (LE-83) and there are no tokenizer benchmarks (LE-82). |
-| 20 | MCP server | Stub | All ten tools in the Build Plan list are in `MCP_TOOLS` (`apps/mcp/src/mcp-server.ts`); stdio entry `apps/mcp/src/cli.ts`; 28 tests pass, 4 skipped. Two of the ten are Stub-grade: `context.lease` is per-process and `context.conflicts` is always empty (phase 11); arguments are not validated (LE-12). |
+| 20 | MCP server | Working | The eleven tools of `LOCAL_TOOLS` (`apps/mcp/src/tool-definitions.ts`: the Build Plan's ten plus `context_resolve`) with validated arguments, run by `apps/mcp/dist/cli.js` (source `src/cli.ts`) over stdio. Tested with real processes (`local-multi-agent.test.ts`, including "stdout is protocol-only") and `apps/mcp/tests/*.test.ts`. Not yet run with a real client: the acceptance sentence names a supported AI client, and the manual run is recorded below as not run. `SUPPORTED_PROTOCOL_VERSIONS` is unchecked against the current MCP specification (Known issues). The HTTP/cloud MCP server in `legacy-cloud-mcp-server.ts` keeps the old behaviour until M3. |
 | 21 | Agent adapter framework | Library only | `packages/events/src/adapters/agent-adapter.ts` advertises Claude, Cursor and OpenDevin capabilities with no integration behind any of them (LE-50, LE-55); no app imports it. |
 | 22 | IDE extension | Stub | `apps/vscode-extension/src/extension-controller.ts` is a state class: no `vscode` import, no `engines`, no `contributes` in `package.json`, and no local HTTP/WebSocket connection (LE-90). |
 | 23 | Authentication and authorization | Library only | `packages/security/src/auth.ts` (`TokenManager`, `AuthorizationEngine`, `DeviceRegistry`; `packages/security/tests/auth.test.ts`). Imported by no app; the device registry is an in-memory `Map` and the signature compare is not constant-time (LE-61). |
 | 24 | Observability | Library only | `packages/shared/src/metrics.ts` (`MetricsRegistry`, `EventTracer`) is imported by no app and there is no `/metrics` endpoint (LE-91). Structured logging via `createLogger` is used everywhere. |
-| 25 | End-to-end multi-agent test | Stub | `packages/e2e-tests/tests/multi-agent.test.ts` runs both "laptops" in one process against `createMockSql` leases (LE-35); no two-process or live-stack run is recorded. The roadmap's experiment with two stdio MCP processes (EXP S1.9, S1.10; not re-run here) found leases do not collide across processes (LE-01); the per-process `Map` in `mcp-server.ts` is consistent with that. |
+| 25 | End-to-end multi-agent test | Stub | `packages/e2e-tests/tests/multi-agent.test.ts` still runs both "laptops" in one process against `createMockSql` leases (LE-35). New: `local-multi-agent.test.ts` runs agents as separate processes on one machine (share memory, block, handoff, crash expiry, worktrees). No test covers two machines or the cloud path, which the phase's scenario describes. |
 | 26 | Failure/recovery tests | Stub | `packages/e2e-tests/tests/failure-recovery.test.ts` (12 cases) uses `createMockSql` and in-process objects; no Redis restart, PostgreSQL restart or server restart is performed, and the "unauthorized repository access" case calls `AuthorizationEngine` directly, which no server uses. |
 | 27 | Performance benchmarks | Stub | `packages/e2e-tests/tests/benchmarks.test.ts` (8 tests) runs 50 to 1,000 operations in process; the "cloud ingestion" and "realtime latency" cases time the filter pipeline and sequencing code, not the server (LE-93). No baseline is recorded in this document. |
 | 28 | Security audit | Stub | `packages/e2e-tests/tests/security-audit.test.ts` exercises library controls. Critical items remain open: LE-08 (secrets in decisions unredacted), LE-60 (no server auth), LE-62 (HTTP MCP open when `MCP_API_KEY` is unset). No audit findings list exists. |
@@ -114,15 +162,50 @@ Each phase line above was written after opening the file the roadmap cites. The 
 
 ## Known issues
 
-The full list, with severity and evidence, is in `docs/superpowers/plans/2026-11-12-loose-ends-roadmap.md` section 2. The ones that most change what this software can be trusted to do today:
+The full list, with severity and evidence, is in `docs/superpowers/plans/2026-11-12-loose-ends-roadmap.md` section 2. After milestone M1 the roadmap's local multi-agent items LE-01 to LE-14 and LE-18 to LE-23 are implemented and covered by tests (cross-process leases, conflicts, per-repository storage, secret filtering, argument validation, events with provenance). LE-15 (protocol version) and LE-16 (underscore tool names) are implemented but not yet checked against real clients or the MCP specification. LE-17 is reduced to notices delivered on an agent's next tool call; there is no push.
 
-- Two local agents on one machine are not stopped from taking the same file (LE-01, LE-02, LE-03, LE-04, LE-05).
-- Agents started in a subdirectory or a different worktree of one repository get separate databases (LE-06).
-- A secret written through an MCP tool is stored and served unredacted (LE-08).
-- The token budget can be exceeded (LE-11); missing arguments are accepted (LE-12).
+By design in M1, planned for later milestones:
+
+- No passive capture: agents must call the tools, and nothing watches files, git or terminals (LE-50, LE-51; M2).
+- No cloud sync from the local server: the outbox is filled and never drained (LE-63; M3).
+- Token counts are heuristic, `characters / 4` (LE-82).
+
+Found during milestone M1 and not in the roadmap yet:
+
+- The server's `StateRebuilder` (`apps/server/src/redis/state-rebuilder.ts`) is never constructed and nothing writes live state, so the live-state endpoint returns nothing a running server wrote (phase 10).
+- The server's lease engine (`apps/server/src/leases/lease-engine.ts`) publishes no conflict events.
+- The server passes `{}` to the secret filter, so workspace filter configuration is never loaded (phase 5).
+- `SUPPORTED_PROTOCOL_VERSIONS` in `apps/mcp/src/tool-definitions.ts` has not been checked against the current MCP specification.
+- `pnpm typecheck` does not check `packages/e2e-tests/tests`: that package's tsconfig includes only `src`.
+- The legacy cloud MCP server (`apps/mcp/src/legacy-cloud-mcp-server.ts`, used by `apps/mcp/src/http.ts`) still has the old behaviour until milestone M3.
+- The `context_lease` tool description says the default TTL is 60000 ms; the code uses 900000 ms (`LEASE_DEFAULT_TTL_MS` in `packages/database/src/leases-store.ts`, used by `apps/mcp/src/tool-handlers.ts`).
+
+Still open and most relevant to trust today:
+
 - The cloud server has no authentication (LE-60) and nothing connects a runtime to it (LE-63); the HTTP MCP endpoint is open when `MCP_API_KEY` is unset (LE-62).
 - No test has run against real PostgreSQL or Redis (LE-34, LE-35).
 - `docs/DEPLOYMENT.md` contained claims the code does not back; they are marked "Planned, not implemented" in that file.
+
+## Local multi-agent — real clients
+
+Not run yet.
+
+The eight steps below are run by the developer with two different real clients on one repository, following `docs/LOCAL_SETUP.md` "Check it works". Record pass or fail per client pair, and note any client that rejects a tool name or the negotiated protocol version.
+
+| Step | Check | Pair 1: ______ + ______ | Pair 2: ______ + ______ |
+|---|---|---|---|
+| 1 | Both clients list 11 tools | | |
+| 2 | A reports a decision; B's `context_current` shows it with A's label | | |
+| 3 | A reports an intent on a file; B reports one on the same file and is warned | | |
+| 4 | A leases the file; B's lease is blocked | | |
+| 5 | B's agent actually declines to edit when blocked | | |
+| 6 | A hands off; B's lease now succeeds | | |
+| 7 | B sees the handoff | | |
+| 8 | A's client is closed; A's leases are gone | | |
+
+## Removed files
+
+`scratch/real-client-verification.mjs` and `scratch/test-mcp-handshake.mjs` were deleted (Build Plan rule 14). Both were ad-hoc scripts for checking the old MCP server by hand. They are superseded by `packages/e2e-tests/tests/local-multi-agent.test.ts`, which starts real `apps/mcp/dist/cli.js` processes and checks the handshake, tool list, stdout cleanliness and cross-process behaviour as part of `pnpm test`. No product functionality was removed.
 
 ## Lint debt
 
@@ -146,4 +229,9 @@ The full list, with severity and evidence, is in `docs/superpowers/plans/2026-11
 
 ## Next step
 
-Milestone M1, local multi-agent: different agents on one machine share memory and cannot collide silently. The plan is `docs/superpowers/plans/2026-11-12-m0-m1-local-multi-agent.md`. M0 closes when CI is green on GitHub for the commit that adds this document. After each milestone this document is updated with numbers pasted from the commands, per Build Plan rule 12.
+Milestones M0 and M1 are implemented. What comes next is the developer's choice between two milestones, both planned in `docs/superpowers/plans/2026-11-12-loose-ends-roadmap.md`:
+
+- M2, passive capture (section 4): hooks, git adapter, file watcher, placeholder pipeline, promotion.
+- M3, cloud (section 5): authenticated server, sync up and down, cloud leases, deployment.
+
+Before either, run the manual two-client check recorded above. After each milestone this document is updated with numbers pasted from the commands, per Build Plan rule 12.

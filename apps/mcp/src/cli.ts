@@ -79,8 +79,6 @@ function main(): void {
 
 // Only run main if executed directly
 if (
-  process.env['NODE_ENV'] !== 'test' &&
-  !process.env['VITEST'] &&
   process.argv[1] &&
   (process.argv[1].replace(/\\/g, '/').endsWith('apps/mcp/src/cli.ts') ||
    process.argv[1].replace(/\\/g, '/').endsWith('apps/mcp/dist/cli.js'))

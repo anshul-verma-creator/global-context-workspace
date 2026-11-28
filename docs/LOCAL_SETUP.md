@@ -163,7 +163,6 @@ Note any client that rejects a tool name or the protocol version in step 1. Reco
 
 ## Troubleshooting
 
-- **The server prints nothing and exits at once.** `cli.js` refuses to start when `NODE_ENV=test` or `VITEST` is set in the environment it is launched from. Some editors and test runners set them. Unset them in the client's MCP configuration `env` (for example set `NODE_ENV` to `production`, or launch the client from a clean shell).
 - **The client shows no tools or a startup error.** Run `node /ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js` in a terminal inside the repository. It should sit silent, waiting for input. Anything it logs goes to stderr; stdout carries only protocol messages. If the file is missing, run `pnpm build` again.
 - **A `.context/` folder from an older version.** It is no longer used. If `.context/context.db` exists in the repository the server prints a note to stderr that it is ignoring it. Nothing is migrated; delete the folder when you no longer need it.
 - **Two agents do not see each other.** Almost always one of two causes. Different `CONTEXT_HOME` values: compare what each client's MCP configuration sets, because an unset value means `~/.context-runtime`. Or different repositories: the agents resolved different identities, for example one has a `CONTEXT_REPOSITORY_ID` or a `.context-workspace.json` and the other does not, or the two checkouts have different remotes. Set the same `CONTEXT_REPOSITORY_ID` for both, or commit one `.context-workspace.json`.

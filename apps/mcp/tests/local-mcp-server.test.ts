@@ -256,6 +256,24 @@ describe('leases', () => {
   });
 });
 
+describe('lease reasons', () => {
+  it('never shows a secret from a lease reason to another agent', async () => {
+    const key = 'AKIA' + 'IOSFODNN7EXAMPLE';
+    const r = await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts', reason: `deploy with ${key}` });
+    expect(r.isError).toBeUndefined();
+    const seen = await call(b, 'context_conflicts', {});
+    expect(seen.text).toContain('a.ts');
+    expect(seen.text).not.toContain(key);
+  });
+
+  it('refuses a lease whose reason holds a private key', async () => {
+    const pem = '-----BEGIN RSA ' + 'PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA ' + 'PRIVATE KEY-----';
+    const r = await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts', reason: pem });
+    expect(r).toMatchObject({ isError: true, text: 'Not stored: the lease reason contains a secret' });
+    expect((await call(b, 'context_lease', { action: 'check', resource: 'a.ts' })).text).toMatch(/^Free:/);
+  });
+});
+
 describe('lost leases', () => {
   it('tells A its lease expired and who holds the file now', async () => {
     await call(a, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts', ttlMs: 10_000 });

@@ -4,6 +4,7 @@ import { LEASE_DEFAULT_TTL_MS } from '@context-workspace/database';
 import type { LocalLease } from '@context-workspace/database';
 import type { ActiveConflict } from '@context-workspace/context-compiler';
 import type { ContextObject, ContextObjectType } from '@context-workspace/protocol';
+import { DEFAULT_FILTER_CONFIG, SecretFilter } from '@context-workspace/security';
 import { normalizeResource, relateResources } from '@context-workspace/shared';
 import type { LocalAgentContext } from './local-agent-context.js';
 import { claimedResources } from './notices.js';
@@ -18,6 +19,8 @@ export type ToolHandler = (
   args: Record<string, unknown>,
   now: number,
 ) => ToolResult | Promise<ToolResult>;
+
+const secretFilter = new SecretFilter(DEFAULT_FILTER_CONFIG);
 
 const RESOLVABLE_TYPES: ContextObjectType[] = ['PLACEHOLDER', 'QUESTION', 'INTENT', 'TASK'];
 
@@ -205,6 +208,15 @@ function myLeases(ctx: LocalAgentContext, now: number): LocalLease[] {
     .filter((lease) => lease.sessionId === ctx.identity.sessionId);
 }
 
+const blockedReason = Symbol('blocked lease reason');
+
+/** The reason with secrets redacted, or blockedReason when it must not be stored at all. */
+function filterReason(reason: string | undefined): string | undefined | typeof blockedReason {
+  if (reason === undefined) return undefined;
+  const result = secretFilter.filterContent(reason);
+  return result.blocked ? blockedReason : result.redacted;
+}
+
 function acquireLease(ctx: LocalAgentContext, args: Record<string, unknown>, now: number): ToolResult {
   const rawResource = str(args, 'resource');
   if (rawResource === undefined || rawResource === '') {
@@ -215,11 +227,14 @@ function acquireLease(ctx: LocalAgentContext, args: Record<string, unknown>, now
   const { repositoryId } = ctx.repo;
   const sessionId = ctx.identity.sessionId;
 
+  // The reason is shown to every agent by context_conflicts, so it gets the same secret filter as events.
+  const reason = filterReason(str(args, 'reason'));
+  if (reason === blockedReason) return { isError: true, text: 'Not stored: the lease reason contains a secret' };
+
   const found = ctx.conflicts.evaluate(repositoryId, sessionId, [resource], now);
   const refused = denial(found, confirmed);
   if (refused !== undefined) return refused;
 
-  const reason = str(args, 'reason');
   const attempt = ctx.runtime.leases.acquire(
     {
       repositoryId,

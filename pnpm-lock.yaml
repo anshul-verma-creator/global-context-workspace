@@ -47,6 +47,9 @@ importers:
       '@context-workspace/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@context-workspace/security':
+        specifier: workspace:*
+        version: link:../../packages/security
       '@context-workspace/shared':
         specifier: workspace:*
         version: link:../../packages/shared

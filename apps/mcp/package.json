@@ -24,6 +24,7 @@
     "@context-workspace/protocol": "workspace:*",
     "@context-workspace/database": "workspace:*",
     "@context-workspace/runtime": "workspace:*",
+    "@context-workspace/security": "workspace:*",
     "@context-workspace/retrieval": "workspace:*",
     "@context-workspace/context-compiler": "workspace:*",
     "@context-workspace/steno": "workspace:*",

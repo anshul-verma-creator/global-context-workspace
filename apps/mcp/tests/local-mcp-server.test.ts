@@ -336,9 +336,15 @@ describe('intents and conflicts', () => {
   });
 
   it('a bad resource is an argument error, not a crash', async () => {
-    const r = await call(a, 'context_report_intent', { intent: 'x', targetResources: [''] });
+    const r = await call(a, 'context_report_placeholder', { resource: '  ', description: 'x' });
     expect(r.isError).toBe(true);
     expect(r.text).toMatch(/^Invalid arguments: /);
+  });
+
+  it('blank entries in targetResources are dropped, not an error', async () => {
+    const r = await call(a, 'context_report_intent', { intent: 'x', targetResources: ['', '  '] });
+    expect(r.isError).toBeUndefined();
+    expect(r.text).not.toContain('Take a lease');
   });
 
   it('context_conflicts reports real conflicts (regression S1.9)', async () => {

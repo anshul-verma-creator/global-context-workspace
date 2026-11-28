@@ -90,4 +90,29 @@ describe('validateArgs', () => {
       errors: ['resources must be an array of strings'],
     });
   });
+
+  it('rejects an array item longer than its maxLength', () => {
+    expect(validateArgs(schema, { decision: 'ok', resources: ['a'.repeat(501)] })).toEqual({
+      ok: false,
+      errors: ['resources items must be at most 500 characters'],
+    });
+    expect(validateArgs(schemaOf('context_handoff'), { action: 'create', completed: ['x'.repeat(1001)] })).toEqual({
+      ok: false,
+      errors: ['completed items must be at most 1000 characters'],
+    });
+  });
+
+  it('trims array items and drops the empty ones', () => {
+    expect(validateArgs(schema, { decision: 'ok', resources: ['  a.ts ', '', '   '] })).toEqual({
+      ok: true,
+      value: { decision: 'ok', resources: ['a.ts'] },
+    });
+  });
+
+  it('rejects an over-long supersedesId', () => {
+    expect(validateArgs(schema, { decision: 'ok', supersedesId: 'i'.repeat(101) })).toEqual({
+      ok: false,
+      errors: ['supersedesId must be at most 100 characters'],
+    });
+  });
 });

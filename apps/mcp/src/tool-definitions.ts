@@ -15,7 +15,7 @@ export interface JsonPropertySchema {
   minimum?: number;
   maximum?: number;
   maxItems?: number;
-  items?: { type: 'string' };
+  items?: { type: 'string'; maxLength?: number };
 }
 
 export interface JsonObjectSchema {
@@ -41,7 +41,7 @@ export const LOCAL_TOOLS: ToolDef[] = [
         query: { type: 'string', minLength: 1, maxLength: 500, description: 'Search term or keywords' },
         types: {
           type: 'array',
-          items: { type: 'string' },
+          items: { type: 'string', maxLength: 40 },
           maxItems: 14,
           description: 'Filter by object types: DECISION, TASK, CONSTRAINT, ERROR, PLACEHOLDER, etc.',
         },
@@ -91,13 +91,13 @@ export const LOCAL_TOOLS: ToolDef[] = [
         summary: { type: 'string', maxLength: 2000, description: 'Handoff summary (for create)' },
         completed: {
           type: 'array',
-          items: { type: 'string' },
+          items: { type: 'string', maxLength: 1000 },
           maxItems: 50,
           description: 'Completed milestones (for create)',
         },
-        remaining: { type: 'array', items: { type: 'string' }, maxItems: 50, description: 'Remaining tasks (for create)' },
-        blockers: { type: 'array', items: { type: 'string' }, maxItems: 50, description: 'Active blockers (for create)' },
-        known_issues: { type: 'array', items: { type: 'string' }, maxItems: 50, description: 'Known issues (for create)' },
+        remaining: { type: 'array', items: { type: 'string', maxLength: 1000 }, maxItems: 50, description: 'Remaining tasks (for create)' },
+        blockers: { type: 'array', items: { type: 'string', maxLength: 1000 }, maxItems: 50, description: 'Active blockers (for create)' },
+        known_issues: { type: 'array', items: { type: 'string', maxLength: 1000 }, maxItems: 50, description: 'Known issues (for create)' },
         next_step: { type: 'string', maxLength: 1000, description: 'Immediate next step (for create)' },
       },
       required: ['action'],
@@ -112,8 +112,8 @@ export const LOCAL_TOOLS: ToolDef[] = [
       properties: {
         decision: { type: 'string', minLength: 1, maxLength: 2000, description: 'The decision statement' },
         rationale: { type: 'string', maxLength: 4000, description: 'Why this decision was made' },
-        resources: { type: 'array', items: { type: 'string' }, maxItems: 50, description: 'Files this decision applies to' },
-        supersedesId: { type: 'string', description: 'ID of an earlier decision this supersedes' },
+        resources: { type: 'array', items: { type: 'string', maxLength: 500 }, maxItems: 50, description: 'Files this decision applies to' },
+        supersedesId: { type: 'string', maxLength: 100, description: 'ID of an earlier decision this supersedes' },
         requiresConfirmation: {
           type: 'boolean',
           description: 'Whether the developer should confirm this decision before it takes effect',
@@ -132,7 +132,7 @@ export const LOCAL_TOOLS: ToolDef[] = [
         intent: { type: 'string', minLength: 1, maxLength: 2000, description: 'Planned action description' },
         targetResources: {
           type: 'array',
-          items: { type: 'string' },
+          items: { type: 'string', maxLength: 500 },
           maxItems: 50,
           description: 'Files planned to touch',
         },

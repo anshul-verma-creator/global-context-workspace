@@ -35,10 +35,16 @@ function checkArray(name: string, schema: JsonPropertySchema, raw: unknown): Pro
   if (!Array.isArray(raw) || (schema.items?.type === 'string' && !raw.every((item) => typeof item === 'string'))) {
     return { error: `${name} must be an array of strings` };
   }
-  if (schema.maxItems !== undefined && raw.length > schema.maxItems) {
+  // String items are trimmed and the empty ones dropped before any count or length is checked.
+  const items: unknown[] = schema.items?.type === 'string' ? raw.map((item: string) => item.trim()).filter((item) => item !== '') : raw;
+  if (schema.maxItems !== undefined && items.length > schema.maxItems) {
     return { error: `${name} must have at most ${String(schema.maxItems)} items` };
   }
-  return { value: raw };
+  const maxLength = schema.items?.maxLength;
+  if (maxLength !== undefined && items.some((item) => typeof item === 'string' && item.length > maxLength)) {
+    return { error: `${name} items must be at most ${String(maxLength)} characters` };
+  }
+  return { value: items };
 }
 
 function checkProperty(name: string, schema: JsonPropertySchema, raw: unknown, required: boolean): PropertyCheck {

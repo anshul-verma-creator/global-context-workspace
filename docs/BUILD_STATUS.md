@@ -1,6 +1,6 @@
 # Global Context Workspace — Build Status
 
-_Last updated: 2026-11-28, against commit `e2fee5c` (the code of milestone M1; the commit that adds this update changes documentation only)._
+_Last updated: 2026-11-28, against `HEAD of this branch` (the code of milestone M1 plus the final review fixes; the commit that adds this update changes documentation only)._
 
 This document replaces an earlier version that claimed all 30 phases were complete and 202 of 202 tests passing. That claim was not true. Everything below is taken from commands run on 2026-11-12 or 2026-11-28, or from reading the cited file. Where a number appears it was pasted from command output, not typed.
 
@@ -42,12 +42,12 @@ packages/runtime test:       Tests  80 passed (80)
 apps/vscode-extension test:  Test Files  1 passed (1)
 apps/vscode-extension test:       Tests  3 passed (3)
 apps/mcp test:  Test Files  6 passed | 1 skipped (7)
-apps/mcp test:       Tests  102 passed | 4 skipped (106)
+apps/mcp test:       Tests  112 passed | 4 skipped (116)
 packages/e2e-tests test:  Test Files  8 passed | 2 skipped (10)
 packages/e2e-tests test:       Tests  62 passed | 13 skipped (75)
 ```
 
-Totals, summed from the output above with `awk` (not typed by hand): 37 test files passed, 3 skipped; 493 tests passed, 17 skipped, 510 total.
+Totals, summed from the output above with a script (not typed by hand): 37 test files passed, 3 skipped; 503 tests passed, 17 skipped, 520 total.
 
 The 17 skipped tests are the same two groups as before:
 
@@ -130,7 +130,7 @@ A phase takes the status of its weakest required part. The evidence line names t
 | 8 | Offline synchronization | Library only | `packages/runtime/src/outbox-processor.ts`, `sync-client.ts` (tested in `offline-sync.test.ts`). Default delivery function returns `false` and `SyncClient` is constructed by no app (LE-63); sync sends fixed `ws_default`/`user_default`/`device_default` identity (LE-64). |
 | 9 | Capsules and session attachment | Stub | Repository detection, capsule creation and session open now run in `apps/mcp/src/local-agent-context.ts`; each agent process gets its own session identity (`local-multi-agent.test.ts`, "two different agents share memory"; `packages/runtime/tests/runtime.test.ts`, "multiple sessions in same repo do not interfere"), which meets the acceptance sentence. Weakest part: capsule matching and naming from the native chat are not implemented (LE-56): every process creates a new capsule named from the agent kind and the time (or `CONTEXT_CAPSULE_NAME`), `findOrCreate` is not called, and capsule relationships and lifecycle are not used. |
 | 10 | Live repository state | Library only | `apps/server/src/redis/state-rebuilder.ts` (mock test in `server.test.ts`); exported but never constructed by the server, so the live-state endpoint returns nothing a running server wrote. |
-| 11 | Lease/conflict engine | Stub | Local path works across processes: durable leases with TTL, renew, release, resource normalization and severity rules (`packages/database/src/leases-store.ts`, `packages/runtime/src/conflict-engine.ts`, `apps/mcp/src/tool-handlers.ts`). Tests: `local-multi-agent.test.ts` ("second agent is blocked on a leased file", "spelling variants collide", "lease race, 20 rounds", "killed agent's lease expires", "clean exit frees leases at once"). Weakest part: no conflict events are written by the local engine or published by the server's `apps/server/src/leases/lease-engine.ts` (mocks only, check-then-insert, LE-70); conflicts reach agents as `BLOCKED:`/`WARNING:` text on the next tool call (`apps/mcp/src/notices.ts`), not as events. |
+| 11 | Lease/conflict engine | Stub | Local path works across processes: durable leases with TTL, renew, release, resource normalization and severity rules (`packages/database/src/leases-store.ts`, `packages/runtime/src/conflict-engine.ts`, `apps/mcp/src/tool-handlers.ts`). Tests: `local-multi-agent.test.ts` ("second agent is blocked on a leased file", "spelling variants collide", "lease race, 20 rounds", "killed agent's lease expires", "clean exit frees leases at once"). Weakest part: conflicts are not pushed to other agents as they happen; the local handlers do write `lease.acquired` and `lease.conflict` events, but an agent sees a conflict, or the loss of its own lease (`LEASE LOST:`), only on its next tool call (`apps/mcp/src/notices.ts`, `apps/mcp/src/lease-watch.ts`), and the server's `apps/server/src/leases/lease-engine.ts` is mocks only, check-then-insert (LE-70). |
 | 12 | Context objects | Working | A decision is created, retrieved, related to resources, superseded and traced to its source event: `ContextWriter` stores the event first and `projectEvent` (`packages/events/src/projector.ts`) derives the object with `provenance.sourceEventIds`. Tests: `packages/events/tests/projector.test.ts`, `packages/runtime/tests/context-writer.test.ts`, `apps/mcp/tests/local-mcp-server.test.ts` (supersession through `supersedesId`). LE-14 closed. Only declared kinds have a producer today; the other types are definitions until milestone M2. |
 | 13 | Deterministic context promotion | Missing | What works: declared intents, decisions, questions, assumptions, placeholders, handoffs and tasks become objects deterministically (`packages/events/src/projector.ts`, `projector.test.ts`), and `requiresConfirmation` is stored on decisions. What does not: no rule produces error or test candidates from events, and `checkPromotion` (`packages/context-compiler/src/promotion.ts`) is still called by no app (LE-53), so nothing is promoted or confirmed. The missing error and test rules decide the status. |
 | 14 | Placeholder system | Library only | Agent declarations work: `context_report_placeholder` registers one, retrieval returns its status and intended replacement (`packages/runtime/src/placeholders.ts`, `apps/mcp/src/tool-handlers.ts`), and `context_resolve` marks it resolved (`local-mcp-server.test.ts`). Weakest part: static/code-signal detection is not wired, since `scanContentForPlaceholders` is fed by nothing (LE-52); `PlaceholderManager.transition` and the candidate and confirmed states are never reached. |

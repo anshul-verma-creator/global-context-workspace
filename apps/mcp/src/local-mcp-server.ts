@@ -164,8 +164,11 @@ export class LocalMcpServer {
     let result: ToolResult;
     try {
       const now = this.now();
+      // Before touching: a lease that lapsed while the agent was idle must be noticed, not revived silently.
+      ctx.leaseWatch.check(now);
       ctx.runtime.leases.touchSession(ctx.repo.repositoryId, ctx.identity.sessionId, now);
       result = await handler(ctx, checked.value, now);
+      ctx.leaseWatch.refresh(now);
     } catch (err) {
       if (err instanceof ValidationError) {
         return this.toolResponse(id, `Invalid arguments: ${err.message}`, true, []);
@@ -175,7 +178,10 @@ export class LocalMcpServer {
       return this.toolResponse(id, `Internal error: ${message}`, true, []);
     }
 
-    return this.toolResponse(id, result.text, result.isError === true, this.collectNotices(ctx));
+    return this.toolResponse(id, result.text, result.isError === true, [
+      ...ctx.leaseWatch.drain(),
+      ...this.collectNotices(ctx),
+    ]);
   }
 
   private collectNotices(ctx: LocalAgentContext): string[] {

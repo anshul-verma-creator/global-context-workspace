@@ -256,6 +256,40 @@ describe('leases', () => {
   });
 });
 
+describe('lost leases', () => {
+  it('tells A its lease expired and who holds the file now', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts', ttlMs: 10_000 });
+    clock.advance(10_001);
+    expect((await call(b, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts' })).isError).toBeUndefined();
+    const next = await call(a, 'context_search', { query: 'anything' });
+    expect(next.notices).toMatch(
+      /^\[workspace notices\]\nLEASE LOST: your lease on src\/payment\/retry\.ts expired at .*; now held by bob-agent \(bob\) #/,
+    );
+    expect(next.notices).toContain('Stop editing src/payment/retry.ts until you hold a lease again.');
+    expect((await call(a, 'context_search', { query: 'anything' })).notices ?? '').not.toContain('LEASE LOST');
+  });
+
+  it('does not report a lease A released itself', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    await call(a, 'context_lease', { action: 'release', resource: 'a.ts' });
+    expect((await call(a, 'context_search', { query: 'x' })).notices ?? '').not.toContain('LEASE LOST');
+  });
+
+  it('does not report leases freed by a handoff', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    await call(a, 'context_handoff', { action: 'create', summary: 'done for now' });
+    expect((await call(a, 'context_search', { query: 'x' })).notices ?? '').not.toContain('LEASE LOST');
+  });
+
+  it('reports a lapsed lease nobody took, without a holder (the idle call finds it expired before touching it)', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts', ttlMs: 10_000 });
+    clock.advance(10_001);
+    const next = await call(a, 'context_search', { query: 'x' });
+    expect(next.notices).toContain('LEASE LOST: your lease on a.ts expired at ');
+    expect(next.notices).not.toContain('now held by');
+  });
+});
+
 describe('intents and conflicts', () => {
   it('B is warned when its intent overlaps A\'s (regression S1.11)', async () => {
     await call(a, 'context_report_intent', { intent: 'queue retry', targetResources: ['src/payment/retry.ts'] });

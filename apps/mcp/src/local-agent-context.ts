@@ -10,6 +10,7 @@ import {
   resolveRepoIdentity,
 } from '@context-workspace/runtime';
 import type { AgentIdentity, RepoIdentity } from '@context-workspace/runtime';
+import { LeaseWatch } from './lease-watch.js';
 import { NoticeBoard } from './notices.js';
 
 export interface LocalAgentContext {
@@ -20,6 +21,7 @@ export interface LocalAgentContext {
   writer: ContextWriter;
   conflicts: ConflictEngine;
   notices: NoticeBoard;
+  leaseWatch: LeaseWatch;
   /** Release my leases, write session.ended, close the session, stop the runtime. */
   close(): void;
 }
@@ -124,6 +126,8 @@ export function openLocalAgentContext(input: {
     const conflicts = new ConflictEngine(runtime.leases, runtime.objects);
     const notices = new NoticeBoard(runtime, conflicts, repo, identity, opened.session.startedAt);
 
+    const leaseWatch = new LeaseWatch(runtime, repo.repositoryId, identity.sessionId);
+
     writer.write('session.started', { kind: 'session.started', capsuleName });
 
     let closed = false;
@@ -151,7 +155,7 @@ export function openLocalAgentContext(input: {
       }
     };
 
-    return { repo, identity, runtime, capsuleId: capsule.id, writer, conflicts, notices, close };
+    return { repo, identity, runtime, capsuleId: capsule.id, writer, conflicts, notices, leaseWatch, close };
   } catch (err) {
     runtime.stop();
     throw err;

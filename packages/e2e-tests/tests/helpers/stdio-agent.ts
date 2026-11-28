@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../apps/mcp/dist/cli.js');
 const REQUEST_TIMEOUT_MS = 8_000;
-const STOP_TIMEOUT_MS = 10_000;
+const STOP_TIMEOUT_MS = 5_000;
 
 export interface SpawnAgentOptions {
   cwd: string;
@@ -47,6 +47,8 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
     if (key === 'VITEST' || key.startsWith('VITEST_')) delete env[key];
   }
   if (env['NODE_ENV'] === 'test') delete env['NODE_ENV'];
+  // The server must resolve its own database and repository; an ambient override would defeat that.
+  for (const key of ['CONTEXT_DB_PATH', 'CONTEXT_REPOSITORY_ID', 'CONTEXT_WORKSPACE_ID']) delete env[key];
   const child = spawn(process.execPath, [CLI], {
     cwd: opts.cwd,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -65,7 +67,9 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
   let nextId = 1;
   let exitedFlag = false;
 
+  let resolveExited: () => void = () => undefined;
   const exited = new Promise<void>((resolve) => {
+    resolveExited = resolve;
     child.once('exit', () => {
       exitedFlag = true;
       for (const [id, p] of pending) {
@@ -76,9 +80,20 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
       resolve();
     });
   });
-  // A spawn failure never emits 'exit'; treat it as exited so cleanup does not hang.
+  // A spawn failure never emits 'exit': mark the agent exited and fail pending requests at once.
   child.once('error', (err) => {
     stderr += `spawn error: ${String(err)}\n`;
+    exitedFlag = true;
+    for (const [id, p] of pending) {
+      clearTimeout(p.timer);
+      pending.delete(id);
+      p.reject(new Error(`${p.label}: ${String(err)}\nstderr: ${stderr}`));
+    }
+    resolveExited();
+  });
+  // A write racing the child's exit raises EPIPE on stdin; record it instead of crashing the runner.
+  child.stdin.on('error', (err) => {
+    stderr += `stdin error: ${String(err)}\n`;
   });
 
   const rl = readline.createInterface({ input: child.stdout, terminal: false });
@@ -125,12 +140,19 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
     });
   }
 
-  const init = await request('initialize', 'initialize', {
-    protocolVersion: '2025-06-18',
-    capabilities: {},
-    clientInfo: { name: opts.clientName, version: '1.0.0' },
-  });
-  if (init['error'] !== undefined) throw new Error(`initialize failed: ${JSON.stringify(init['error'])}\nstderr: ${stderr}`);
+  try {
+    const init = await request('initialize', 'initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: opts.clientName, version: '1.0.0' },
+    });
+    if (init['error'] !== undefined) throw new Error(`initialize failed: ${JSON.stringify(init['error'])}\nstderr: ${stderr}`);
+  } catch (err) {
+    // The caller never receives the agent, so it cannot clean up: kill the child here.
+    child.kill('SIGKILL');
+    await exited;
+    throw err;
+  }
 
   return {
     nonJsonStdout,

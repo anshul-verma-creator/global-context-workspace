@@ -57,7 +57,7 @@ afterEach(async () => {
   }
   removeFixtures();
   expect(leftovers).toEqual([]);
-});
+}, 30_000);
 
 describe('local multi-agent, real processes', () => {
   it('two different agents share memory', { timeout: 15_000 }, async () => {
@@ -148,9 +148,13 @@ describe('local multi-agent, real processes', () => {
     const a = await start('Claude Code', 'alice');
     const b = await start('Cursor', 'bob');
     await a.call('context_report_decision', { decision: 'keep the repository clean' });
-    await acquire(a, FILE);
-    await b.call('context_report_question', { question: 'does anything touch the repo?' });
-    await a.call('context_handoff', { action: 'create', summary: 'done' });
+    for (const r of [
+      await acquire(a, FILE),
+      await b.call('context_report_question', { question: 'does anything touch the repo?' }),
+      await a.call('context_handoff', { action: 'create', summary: 'done' }),
+    ]) {
+      expect(r.isError, r.text).toBe(false);
+    }
     expect(fs.existsSync(path.join(repo, '.context'))).toBe(false);
     expect(gitIn(repo, ['status', '--porcelain']).trim()).toBe('');
   });

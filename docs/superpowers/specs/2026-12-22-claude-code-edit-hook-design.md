@@ -1,6 +1,6 @@
 # Claude Code edit hook: design
 
-Status: **waiting for the developer's approval. Nothing here is built yet.**
+Status: **approved by the developer on 2026-12-22, with option A (an allowed edit takes the lease).** Points marked "added while planning" came after the approval.
 Covers the first slice of milestone M2: tasks 2.1 and 2.2 of `docs/superpowers/plans/2026-11-12-loose-ends-roadmap.md`, reduced.
 
 ## Why
@@ -42,27 +42,31 @@ Why both:
 - Session ID alone fails after `/clear`: the agent would be blocked by its own lease.
 - Process ID alone fails if the server is started through a wrapper such as `cmd /c`, because the parent is then the wrapper.
 
+Added while planning: the server records the session ID only when its client is Claude Code. Another client started from a Claude Code shell inherits `CLAUDE_CODE_SESSION_ID`, and would otherwise be taken for that Claude session.
+
 Known limits:
 
 - With a wrapper **and** `/clear`, an agent can still be blocked by its own lease until it expires. `docs/LOCAL_SETUP.md` starts the server with `node` directly, so its setup is not affected.
 - The same conversation resumed in two terminals counts as one agent.
 - If no session matches, every lease counts as someone else's.
 
-## Decision for the developer: does an edit take a lease?
+## Decision: an allowed edit takes the lease
 
 Checking alone only helps when somebody holds a lease. If neither agent ever calls a tool, no lease exists and the hook stops nothing.
 
-- **A. Check and claim (recommended).** When an edit is allowed, the hook also takes the lease on that file for the agent's session, or renews it. Two agents that never call a tool are then protected from each other. This is what the roadmap asks for in 2.2 ("with no tool call by either agent"). Cost: a file stays held for 15 minutes after the last edit, or until the session ends, so a second agent may wait for a file the first has finished with.
+- **A. Check and claim (chosen by the developer).** When an edit is allowed, the hook also takes the lease on that file for the agent's session, or renews it. Two agents that never call a tool are then protected from each other. This is what the roadmap asks for in 2.2 ("with no tool call by either agent"). Cost: a file stays held for 15 minutes after the last edit, or until the session ends, so a second agent may wait for a file the first has finished with.
 - **B. Check only.** The hook never writes a lease. Nothing is held longer than an agent asked for, but protection still depends on the first agent choosing to take a lease.
 
-The rest of this document describes A. Under B, the "Claim" step is left out and nothing else changes.
+The rest of this document describes A.
+
+Added while planning: every MCP tool call renews all leases of its session, so a claimed file would stay held for as long as the agent keeps calling tools. Leases therefore record who took them (`source`: `agent` or `hook`). A hook claim is renewed only by another edit of that file. If the agent asks for the same lease itself, it becomes an ordinary one. A hook claim that runs out is not reported as `LEASE LOST`, because the next edit simply takes it again.
 
 ## How an edit is handled
 
 1. Read the JSON from stdin. Take `tool_input.file_path`, or `notebook_path` for a notebook.
 2. Find the repository. If the file is in a git checkout, use that checkout, so a file in a worktree is named the same as in the main checkout. Otherwise use `CLAUDE_PROJECT_DIR`, the folder the MCP server was started in.
 3. If the repository has no store yet, stop: there is nothing to conflict with, and none is created.
-4. Name the file with `resolveResource` and run `ConflictEngine.evaluate`, leaving out my own sessions.
+4. Added while planning: ignore a file outside the repository, such as a note in the home folder. Name the file with `resolveResource` and run `ConflictEngine.evaluate`, leaving out my own sessions.
 5. Answer:
 
 | Worst conflict | Example | Answer |
@@ -80,7 +84,7 @@ The denial names the holder, the file and the expiry time, and tells the agent n
 ## Changes to existing code
 
 - `packages/runtime`: a new `openRepoStore` takes over the first half of `openLocalAgentContext` (identity, database path, repository row). The hook uses it without creating a capsule or a session for each edit. The rule for what stops a lease moves here from `apps/mcp/src/tool-handlers.ts`, so the tool and the hook share one rule.
-- `packages/database`: migration 12 adds `sessions.host_pid`. `runMigrations` re-checks the version inside an immediate transaction, because hooks make it more likely that two processes upgrade a store at the same moment.
+- `packages/database`: migration 12 adds `sessions.host_pid` and `leases.source`. `runMigrations` re-checks the version inside an immediate transaction, because hooks make it more likely that two processes upgrade a store at the same moment.
 - `packages/runtime/src/context-writer.ts`: the event sequence number comes from the database instead of a per-process counter, because a session can now have two writers.
 - `apps/mcp`: records the two identifiers. The cloud files are not touched.
 

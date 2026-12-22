@@ -1,8 +1,8 @@
 # Global Context Workspace — Build Status
 
-_Last updated: 2026-11-28, against `HEAD of this branch` (the code of milestone M1 plus the final review fixes; the commit that adds this update changes documentation only)._
+_Last updated: 2026-12-22, together with the fix that gives every name of a file one resource path (`packages/runtime/src/resource-resolver.ts`)._
 
-This document replaces an earlier version that claimed all 30 phases were complete and 202 of 202 tests passing. That claim was not true. Everything below is taken from commands run on 2026-11-12 or 2026-11-28, or from reading the cited file. Where a number appears it was pasted from command output, not typed.
+This document replaces an earlier version that claimed all 30 phases were complete and 202 of 202 tests passing. That claim was not true. Everything below is taken from commands run on 2026-11-12, 2026-11-28 or 2026-12-22, or from reading the cited file. Where a number appears it was pasted from command output, not typed.
 
 The audit behind the status words is `docs/superpowers/plans/2026-11-12-loose-ends-roadmap.md`. Its `LE-xx` ids are used below.
 
@@ -14,7 +14,7 @@ The audit behind the status words is `docs/superpowers/plans/2026-11-12-loose-en
 
 ## Tests run
 
-### 2026-11-28 (current)
+### 2026-12-22 (current)
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. The grep keeps the `skipped` counts, so skips are visible. Output, verbatim (ANSI colour codes removed):
 
@@ -37,17 +37,17 @@ packages/context-compiler test:  Test Files  1 passed (1)
 packages/context-compiler test:       Tests  21 passed (21)
 apps/server test:  Test Files  1 passed (1)
 apps/server test:       Tests  14 passed (14)
-packages/runtime test:  Test Files  7 passed (7)
-packages/runtime test:       Tests  80 passed (80)
+packages/runtime test:  Test Files  8 passed (8)
+packages/runtime test:       Tests  91 passed (91)
 apps/vscode-extension test:  Test Files  1 passed (1)
 apps/vscode-extension test:       Tests  3 passed (3)
 apps/mcp test:  Test Files  6 passed | 1 skipped (7)
-apps/mcp test:       Tests  112 passed | 4 skipped (116)
+apps/mcp test:       Tests  113 passed | 4 skipped (117)
 packages/e2e-tests test:  Test Files  8 passed | 2 skipped (10)
 packages/e2e-tests test:       Tests  62 passed | 13 skipped (75)
 ```
 
-Totals, summed from the output above with a script (not typed by hand): 37 test files passed, 3 skipped; 503 tests passed, 17 skipped, 520 total.
+Totals, summed from the output above with a script (not typed by hand): 38 test files passed, 3 skipped; 515 tests passed, 17 skipped, 532 total.
 
 The 17 skipped tests are the same two groups as before:
 
@@ -56,7 +56,7 @@ The 17 skipped tests are the same two groups as before:
 
 So no test in this repository has been run against a real PostgreSQL or Redis as of this date (LE-35). The local multi-agent tests in `packages/e2e-tests/tests/local-multi-agent.test.ts` do not use fakes: each agent is a separate `node apps/mcp/dist/cli.js` process sharing one `CONTEXT_HOME`.
 
-Other commands run on 2026-11-28, all exit 0: `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`. `pnpm typecheck` does not check `packages/e2e-tests/tests` (see Known issues). The CI workflow `.github/workflows/ci.yml` runs the same sequence on `ubuntu-latest` and `windows-latest`. It has not yet run on GitHub.
+Other commands run on 2026-12-22, all exit 0: `pnpm install --frozen-lockfile`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`. `pnpm typecheck` does not check `packages/e2e-tests/tests` (see Known issues). The CI workflow `.github/workflows/ci.yml` runs the same sequence on `ubuntu-latest` and `windows-latest`, with `--no-bail` on the tests so that one failing package does not hide the others (first run: see LE-36 below).
 
 ### History
 
@@ -157,7 +157,7 @@ Each phase line above was written after opening the file the roadmap cites. The 
 
 - LE-31 (lint cannot start) is closed by Task 0.1; lint now runs with per-package warning ceilings.
 - LE-32, LE-33 and LE-34 are closed by Tasks 0.2 and 0.3: live-stack tests are skipped unless `CONTEXT_LIVE_URL` is set, and `.env.production.example` is tracked. Skips are now counted as skips above, not as passes.
-- LE-36 (no CI) is closed by `.github/workflows/ci.yml`, which has not yet run on GitHub.
+- LE-36 (no CI) is closed by `.github/workflows/ci.yml`. Its first run (2026-11-28) passed on Linux and failed on Windows, where a short folder name (`RUNNER~1`) was not recognised as the same folder; that is fixed.
 - The previous version of this document numbered phases 3 to 19 differently from the Build Plan (for example its "Phase 6" was the context compiler; the Build Plan's phase 6 is the cloud server). This version uses the Build Plan's numbers only.
 
 ## Known issues

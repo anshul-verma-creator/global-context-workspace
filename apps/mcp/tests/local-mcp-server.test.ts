@@ -131,6 +131,18 @@ describe('LocalMcpServer protocol', () => {
 });
 
 describe('leases', () => {
+  it('B is blocked when it reaches the leased file through another name for the repo folder', async () => {
+    const alias = path.join(home, 'alias');
+    fs.symlinkSync(repo, alias, 'junction');
+    await call(a, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts' });
+    const r = await call(b, 'context_lease', {
+      action: 'acquire',
+      resource: path.join(alias, 'src', 'payment', 'retry.ts'),
+    });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/^BLOCKED: alice-agent/);
+  });
+
   it('B is blocked on a file A leased (regression S1.10)', async () => {
     expect((await call(a, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts' })).text).toMatch(
       /^Lease acquired on 'src\/payment\/retry.ts' until \d{4}-/,

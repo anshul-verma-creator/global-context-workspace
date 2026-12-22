@@ -164,7 +164,7 @@ describe('resolveRepoIdentity', () => {
     const id = resolveRepoIdentity(d, {});
     expect(id.repositoryId).toMatch(/^dir:[0-9a-f]{16}$/);
     expect(id.source).toBe('directory');
-    expect(fs.realpathSync(id.rootPath)).toBe(fs.realpathSync(d));
+    expect(id.rootPath).toBe(fs.realpathSync.native(d));
   });
 });
 

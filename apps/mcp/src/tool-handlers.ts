@@ -1,11 +1,11 @@
-import { HandoffManager, PlaceholderManager, SEVERITY_ACTION, classify } from '@context-workspace/runtime';
+import { HandoffManager, PlaceholderManager, SEVERITY_ACTION, classify, resolveResource } from '@context-workspace/runtime';
 import type { ConflictAction, DetectedConflict, WriteResult } from '@context-workspace/runtime';
 import { LEASE_DEFAULT_TTL_MS } from '@context-workspace/database';
 import type { LocalLease } from '@context-workspace/database';
 import type { ActiveConflict } from '@context-workspace/context-compiler';
 import type { ContextObject, ContextObjectType } from '@context-workspace/protocol';
 import { DEFAULT_FILTER_CONFIG, SecretFilter } from '@context-workspace/security';
-import { normalizeResource, relateResources } from '@context-workspace/shared';
+import { relateResources } from '@context-workspace/shared';
 import type { LocalAgentContext } from './local-agent-context.js';
 import { claimedResources } from './notices.js';
 
@@ -50,7 +50,7 @@ function strings(args: Record<string, unknown>, key: string): string[] | undefin
 
 /** Throws ValidationError for an empty path; the server reports that as an argument error. */
 function resourcePath(ctx: LocalAgentContext, value: string): string {
-  return normalizeResource(value, ctx.repo.rootPath);
+  return resolveResource(value, ctx.repo.rootPath);
 }
 
 function resourcePaths(ctx: LocalAgentContext, values: string[] | undefined): string[] {

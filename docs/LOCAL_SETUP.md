@@ -70,6 +70,15 @@ node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js install-hooks
 
 It adds one hook to `.claude/settings.json` and keeps everything else in that file. The entry holds a path on your machine, so if you commit that file, add `--local` to write to `.claude/settings.local.json` instead. Run the command again if you move this checkout. Start a new Claude Code session afterwards. To remove the hook, delete the entry whose `args` end in `"hook", "pre-tool-use"`.
 
+To cover every folder you use Claude Code in, git worktrees included, do both of these once instead:
+
+```sh
+claude mcp add --scope user --transport stdio context-workspace -- node /ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js
+node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js install-hooks --user
+```
+
+`--user` writes to your own `~/.claude/settings.json` (or to `CLAUDE_CONFIG_DIR`). Run it from the main checkout: it refuses a git worktree, because removing that worktree would silently switch the checks off everywhere. A project that also has the hook still runs it once. The same file in two worktrees of a repository counts as one file.
+
 From then on, before each `Edit`, `Write` or `NotebookEdit`:
 
 - Another agent holds the file: the edit is refused, and Claude is told who holds it and until when.

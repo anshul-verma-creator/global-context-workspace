@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { installHooks } from '../src/install-hooks.js';
+import { hookSettingsFile, installHooks } from '../src/install-hooks.js';
 
 const CLI = 'E:/tools/context-workspace/apps/cli/dist/cli.js';
 const OURS = {
@@ -13,11 +13,11 @@ const OURS = {
 let root: string;
 let settings: string;
 
-function install(cliPath = CLI, local = false): ReturnType<typeof installHooks> {
-  return installHooks({ rootPath: root, cliPath, local });
+function install(cliPath = CLI): ReturnType<typeof installHooks> {
+  return installHooks({ file: settings, cliPath });
 }
-function read(file = settings): unknown {
-  return JSON.parse(fs.readFileSync(file, 'utf8'));
+function read(): unknown {
+  return JSON.parse(fs.readFileSync(settings, 'utf8'));
 }
 
 beforeEach(() => {
@@ -86,11 +86,49 @@ describe('installHooks', () => {
     expect(() => install()).toThrow(settings);
     expect(fs.readFileSync(settings, 'utf8')).toBe(content);
   });
+});
 
-  it('can write to the personal settings file instead', () => {
-    const local = path.join(root, '.claude', 'settings.local.json');
-    expect(install(CLI, true)).toEqual({ file: local, outcome: 'added' });
-    expect(read(local)).toEqual({ hooks: { PreToolUse: [OURS] } });
-    expect(fs.existsSync(settings)).toBe(false);
+describe('hookSettingsFile', () => {
+  const home = path.resolve('/home/ada');
+  function fileFor(options: string[], over: { cliPath?: string; env?: NodeJS.ProcessEnv } = {}): string {
+    return hookSettingsFile({ options, cliPath: CLI, env: {}, home, repoRoot: () => root, ...over });
+  }
+
+  it('is the shared settings file of the repository by default', () => {
+    expect(fileFor([])).toBe(settings);
+  });
+
+  it('is the unshared one with --local', () => {
+    expect(fileFor(['--local'])).toBe(path.join(root, '.claude', 'settings.local.json'));
+  });
+
+  it("is the developer's own settings with --user, without looking at a repository", () => {
+    const repoRoot = (): string => {
+      throw new Error('looked at a repository');
+    };
+    expect(hookSettingsFile({ options: ['--user'], cliPath: CLI, env: {}, home, repoRoot })).toBe(
+      path.join(home, '.claude', 'settings.json'),
+    );
+  });
+
+  it('follows CLAUDE_CONFIG_DIR with --user', () => {
+    expect(fileFor(['--user'], { env: { CLAUDE_CONFIG_DIR: root } })).toBe(path.join(root, 'settings.json'));
+  });
+
+  it.each([[['--local', '--user']], [['--usr']]])('refuses %j', (options) => {
+    expect(() => fileFor(options)).toThrow('install-hooks takes');
+  });
+
+  it('refuses --user from a linked worktree, whose removal would switch every check off', () => {
+    fs.writeFileSync(path.join(root, '.git'), 'gitdir: /somewhere/.git/worktrees/x\n');
+    const cliPath = `${root.replace(/\\/g, '/')}/apps/cli/dist/cli.js`;
+    expect(() => fileFor(['--user'], { cliPath })).toThrow('main checkout');
+    expect(fileFor(['--local'], { cliPath })).toBe(path.join(root, '.claude', 'settings.local.json'));
+  });
+
+  it('accepts --user from a main checkout', () => {
+    fs.mkdirSync(path.join(root, '.git'));
+    const cliPath = `${root.replace(/\\/g, '/')}/apps/cli/dist/cli.js`;
+    expect(fileFor(['--user'], { cliPath })).toBe(path.join(home, '.claude', 'settings.json'));
   });
 });

@@ -5,6 +5,9 @@ export const LEASE_DEFAULT_TTL_MS = 900_000; // 15 min (D9)
 export const LEASE_MAX_TTL_MS = 3_600_000; // 60 min
 export const LEASE_MIN_TTL_MS = 10_000;
 
+/** 'agent': the agent asked for it. 'hook': an edit hook took it for the file being edited. */
+export type LeaseSource = 'agent' | 'hook';
+
 export interface LocalLease {
   id: string;
   repositoryId: string;
@@ -19,6 +22,7 @@ export interface LocalLease {
   expiresAt: number;
   ttlMs: number;
   status: 'active' | 'released' | 'expired';
+  source: LeaseSource;
 }
 
 export interface LeaseRequest {
@@ -31,6 +35,8 @@ export interface LeaseRequest {
   branch?: string;
   ttlMs: number;
   now: number;
+  /** Default 'agent'. */
+  source?: LeaseSource;
 }
 
 export type LeaseAttempt =
@@ -51,6 +57,7 @@ interface LeaseRow {
   expires_at: number;
   ttl_ms: number;
   status: 'active' | 'released' | 'expired';
+  source: LeaseSource;
 }
 
 function rowToLease(row: LeaseRow): LocalLease {
@@ -68,6 +75,7 @@ function rowToLease(row: LeaseRow): LocalLease {
     expiresAt: row.expires_at,
     ttlMs: row.ttl_ms,
     status: row.status,
+    source: row.source,
   };
 }
 
@@ -94,6 +102,7 @@ export class LeasesStore {
       .transaction((): LeaseAttempt => {
         this.expireStale(req.repositoryId, req.now);
         const key = resourceKey(req.resource);
+        const source = req.source ?? 'agent';
         const ttlMs = clampTtl(req.ttlMs);
 
         const own = this.db
@@ -103,9 +112,11 @@ export class LeasesStore {
           )
           .get(req.repositoryId, key, req.sessionId);
         if (own !== undefined) {
+          // A hook only keeps the lease alive; what the agent asked for stays as it asked.
+          const kept = source === 'hook' ? { ttlMs: own.ttl_ms, source: own.source } : { ttlMs, source };
           this.db
-            .prepare('UPDATE leases SET expires_at = ?, ttl_ms = ? WHERE id = ?')
-            .run(req.now + ttlMs, ttlMs, own.id);
+            .prepare('UPDATE leases SET expires_at = ?, ttl_ms = ?, source = ? WHERE id = ?')
+            .run(req.now + kept.ttlMs, kept.ttlMs, kept.source, own.id);
           return { granted: true, lease: this.requireById(own.id), renewed: true };
         }
 
@@ -127,8 +138,8 @@ export class LeasesStore {
           .prepare(
             `INSERT INTO leases (
                id, repository_id, resource, resource_key, session_id, agent_id,
-               holder_label, reason, branch, granted_at, expires_at, ttl_ms, status
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+               holder_label, reason, branch, granted_at, expires_at, ttl_ms, source, status
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
           )
           .run(
             id,
@@ -143,18 +154,22 @@ export class LeasesStore {
             req.now,
             req.now + ttlMs,
             ttlMs,
+            source,
           );
         return { granted: true, lease: this.requireById(id), renewed: false };
       })
       .immediate();
   }
 
-  /** Extends each active lease of the session to now + that lease's own ttlMs. Returns how many. */
+  /**
+   * Extends each active lease the agent asked for to now + that lease's own ttlMs. Returns how many.
+   * Leases taken by an edit hook are left out, or every file ever edited would stay held.
+   */
   touchSession(repositoryId: string, sessionId: string, now: number): number {
     return this.db
       .prepare(
         `UPDATE leases SET expires_at = ? + ttl_ms
-         WHERE repository_id = ? AND session_id = ? AND status = 'active'`,
+         WHERE repository_id = ? AND session_id = ? AND status = 'active' AND source = 'agent'`,
       )
       .run(now, repositoryId, sessionId).changes;
   }

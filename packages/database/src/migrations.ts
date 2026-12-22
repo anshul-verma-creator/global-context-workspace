@@ -278,11 +278,20 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE events ADD COLUMN agent_id TEXT;
     `,
   },
+  {
+    version: 12,
+    description: 'Record the client process of a session and who took a lease',
+    up: `
+      ALTER TABLE sessions ADD COLUMN host_pid INTEGER;
+      ALTER TABLE leases ADD COLUMN source TEXT NOT NULL DEFAULT 'agent';
+    `,
+  },
 ];
 
 /**
  * Run all pending migrations against the database.
- * Uses a transaction per migration for atomicity.
+ * Uses a transaction per migration for atomicity. Several agent processes may open an old store at
+ * the same moment, so each transaction takes the write lock first and skips what another one applied.
  */
 export function runMigrations(db: Database.Database): void {
   // Ensure migration tracking table exists (version 1)
@@ -296,8 +305,7 @@ export function runMigrations(db: Database.Database): void {
     'SELECT COALESCE(MAX(version), 0) as version FROM schema_migrations',
   );
 
-  const result = getVersion.get();
-  const currentVersion = result?.version ?? 0;
+  const currentVersion = (): number => getVersion.get()?.version ?? 0;
 
   const insertMigration = db.prepare(
     'INSERT INTO schema_migrations (version, applied_at, description) VALUES (?, ?, ?)',
@@ -306,24 +314,19 @@ export function runMigrations(db: Database.Database): void {
   let appliedCount = 0;
 
   for (const migration of MIGRATIONS) {
-    if (migration.version <= currentVersion) continue;
-    if (migration.version === 1) {
-      // Already applied above
-      db.transaction(() => {
+    if (migration.version <= currentVersion()) continue;
+
+    const applied = db
+      .transaction((): boolean => {
+        if (migration.version <= currentVersion()) return false;
+        // Version 1 was applied above
+        if (migration.version !== 1) db.exec(migration.up);
         insertMigration.run(migration.version, Date.now(), migration.description);
-      })();
-      appliedCount++;
-      continue;
-    }
+        return true;
+      })
+      .immediate();
 
-    log.info(`Applying migration ${migration.version}: ${migration.description}`);
-
-    db.transaction(() => {
-      db.exec(migration.up);
-      insertMigration.run(migration.version, Date.now(), migration.description);
-    })();
-
-    appliedCount++;
+    if (applied) appliedCount++;
   }
 
   if (appliedCount > 0) {

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { LocalDb } from '../src/local-db.js';
-import { getSchemaVersion } from '../src/migrations.js';
+import Database from 'better-sqlite3';
+import { getSchemaVersion, runMigrations } from '../src/migrations.js';
 import { RepositoriesStore } from '../src/repositories-store.js';
 import { CapsulesStore } from '../src/capsules-store.js';
 import { SessionsStore } from '../src/sessions-store.js';
@@ -44,9 +45,36 @@ describe('LocalDb', () => {
     const { db, tmpDir } = makeTmpDb();
     try {
       const version = getSchemaVersion(db.db);
-      expect(version).toBe(11);
+      expect(version).toBe(12);
     } finally {
       db.close();
+      fs.rmSync(tmpDir, { recursive: true });
+    }
+  });
+
+  it('survives another process migrating the same file at the same moment', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-db-test-'));
+    const dbPath = path.join(tmpDir, 'test.db');
+    const mine = new Database(dbPath);
+    const theirs = new Database(dbPath);
+    try {
+      // The other process finishes every migration after mine read the version, before mine writes.
+      const transaction = mine.transaction.bind(mine);
+      let raced = false;
+      mine.transaction = ((fn: () => unknown) => {
+        if (!raced) {
+          raced = true;
+          runMigrations(theirs);
+        }
+        return transaction(fn);
+      }) as typeof mine.transaction;
+
+      expect(() => runMigrations(mine)).not.toThrow();
+      expect(raced).toBe(true);
+      expect(getSchemaVersion(mine)).toBe(12);
+    } finally {
+      mine.close();
+      theirs.close();
       fs.rmSync(tmpDir, { recursive: true });
     }
   });
@@ -212,6 +240,24 @@ describe('SessionsStore', () => {
   afterEach(() => {
     db.close();
     fs.rmSync(tmpDir, { recursive: true });
+  });
+
+  it('lists the open sessions of one repository, newest first, with the process each belongs to', () => {
+    const otherRepo = new RepositoriesStore(db.db).create({ workspaceId: 'ws_1', rootPath: '/other', name: 'other' });
+    const otherCapsule = new CapsulesStore(db.db).create({ repositoryId: otherRepo.id, name: 'main' });
+    const repositoryId = new CapsulesStore(db.db).getById(capsuleId)!.repositoryId;
+    const who = { userId: 'u', deviceId: 'd' };
+    store.create({ id: 'old', capsuleId, ...who, nativeSessionId: 'native-1', hostPid: 4242 });
+    store.create({ id: 'ended', capsuleId, ...who });
+    store.updateStatus('ended', 'ended');
+    store.create({ id: 'elsewhere', capsuleId: otherCapsule.id, ...who });
+    store.create({ id: 'new', capsuleId, ...who });
+    db.db.prepare('UPDATE sessions SET started_at = started_at + 5 WHERE id = ?').run('new');
+
+    const open = store.listOpen(repositoryId);
+    expect(open.map((o) => o.id)).toEqual(['new', 'old']);
+    expect(open[1]).toMatchObject({ nativeSessionId: 'native-1', hostPid: 4242 });
+    expect(open[0]).not.toHaveProperty('hostPid');
   });
 
   it('creates and retrieves a session', () => {

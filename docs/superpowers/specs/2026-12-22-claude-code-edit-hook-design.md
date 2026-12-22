@@ -102,7 +102,7 @@ Prints the repository ID, the store path, sessions whose client process is still
 
 ## Approaches considered
 
-1. **A command hook that opens the store itself (chosen).** Works without a background process. Cost: a new process and a few git calls for each edit. Starting `node` or `git` takes 100 to 125 ms here, so about half a second is expected; the real figure will be measured and recorded.
+1. **A command hook that opens the store itself (chosen).** Works without a background process. Cost: a new process and a few git calls for each edit. Starting `node` or `git` takes 100 to 125 ms here, so about half a second was expected. Measured afterwards: median 485 ms.
 2. **A hook that calls the running MCP server** (Claude Code's `mcp_tool` hook type). No identity problem and no process start. Rejected: the MCP tool list would need an extra tool that agents can see, there is no protection if the server is not connected, and answering `ask` or `deny` this way has not been tested.
 3. **Session ID only.** Simpler, with no migration. Rejected because of the `/clear` result above.
 

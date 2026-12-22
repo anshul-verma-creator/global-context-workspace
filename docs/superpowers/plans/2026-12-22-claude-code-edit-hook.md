@@ -40,9 +40,9 @@
 - `acquire` on my own lease: from `'hook'`, extend by the lease's own `ttlMs` and keep its source; from `'agent'`, set the new `ttlMs` and make the source `'agent'`
 - `touchSession` renews only `source = 'agent'`
 
-- [ ] Failing tests: schema version is 12; two connections migrating a version-11 file both succeed; `listOpen` leaves out ended sessions and other repositories; the hook renewal does not shorten a 60-minute agent lease; an agent acquire turns a hook claim into an agent lease; `touchSession` leaves hook claims alone; two `ContextWriter`s on one session produce sequences 1, 2, 3 with no repeats.
-- [ ] Implement. `runMigrations` re-reads the version inside each `.immediate()` transaction. `ContextWriter.write` takes `getCurrentSequence(sessionId) + 1` inside an `.immediate()` transaction (reading first in a deferred one can fail with `SQLITE_BUSY_SNAPSHOT`).
-- [ ] Database and runtime tests pass. Commit.
+- [x] Failing tests: schema version is 12; two connections migrating a version-11 file both succeed; `listOpen` leaves out ended sessions and other repositories; the hook renewal does not shorten a 60-minute agent lease; an agent acquire turns a hook claim into an agent lease; `touchSession` leaves hook claims alone; two `ContextWriter`s on one session produce sequences 1, 2, 3 with no repeats.
+- [x] Implement. `runMigrations` re-reads the version inside each `.immediate()` transaction. `ContextWriter.write` takes `getCurrentSequence(sessionId) + 1` inside an `.immediate()` transaction (reading first in a deferred one can fail with `SQLITE_BUSY_SNAPSHOT`).
+- [x] Database and runtime tests pass. Commit.
 
 ### Task 2: Shared runtime pieces, and the MCP server says who it is
 
@@ -55,8 +55,8 @@
 - `nativeSessionId(clientName, env): string | undefined`, only for client `claude-code`
 - `LeaseWatch` follows only `source === 'agent'`
 
-- [ ] Failing tests: `openExistingRepoStore` returns undefined and creates no folder when there is no store; the session row holds the native ID and `process.ppid` for `claude-code`; it holds no native ID for `opencode` with the same environment; `identityFromSession` gives the label the server uses; no `LEASE LOST` for a lapsed hook claim.
-- [ ] Implement; existing MCP tests stay green. Commit.
+- [x] Failing tests: `openExistingRepoStore` returns undefined and creates no folder when there is no store; the session row holds the native ID and `process.ppid` for `claude-code`; it holds no native ID for `opencode` with the same environment; `identityFromSession` gives the label the server uses; no `LEASE LOST` for a lapsed hook claim.
+- [x] Implement; existing MCP tests stay green. Commit.
 
 ### Task 3: `context hook pre-tool-use`
 
@@ -68,9 +68,9 @@
 - `checkEdit({ file, projectDir, me: { nativeSessionId?, hostPid? }, env, now }): EditVerdict`, where `EditVerdict = { kind: 'pass' } | { kind: 'deny' | 'ask'; reason: string }`
 - `preToolUse(rawInput, env, now): string` (stdout text, `''` for no opinion)
 
-- [ ] Failing process tests: denied on another agent's file, with holder and expiry in the reason; silent on my own; silent after the ID changes with the same `CLAUDE_PID`, denied when both differ; `ask` for a folder lease; silent on an intent; first edit claims and the other agent is then denied; claims end with the session; a worktree path matches the main checkout; a corrupt store and unreadable input give exit 0, `systemMessage` and stderr; no store gives no output and creates nothing; a file outside the repository is ignored; two simultaneous first edits give one winner.
-- [ ] Implement. Repository: walk up from the file for `.git`, else use `projectDir`. Pass `hostPid` matches before ID matches when choosing which session claims.
-- [ ] Tests pass. Commit.
+- [x] Failing process tests: denied on another agent's file, with holder and expiry in the reason; silent on my own; silent after the ID changes with the same `CLAUDE_PID`, denied when both differ; `ask` for a folder lease; silent on an intent; first edit claims and the other agent is then denied; claims end with the session; a worktree path matches the main checkout; a corrupt store and unreadable input give exit 0, `systemMessage` and stderr; no store gives no output and creates nothing; a file outside the repository is ignored; two simultaneous first edits give one winner.
+- [x] Implement. Repository: walk up from the file for `.git`, else use `projectDir`. Pass `hostPid` matches before ID matches when choosing which session claims.
+- [x] Tests pass. Commit.
 
 ### Task 4: `context install-hooks` and `context status`
 
@@ -80,11 +80,11 @@
 
 Entry: `{ "matcher": "Edit|Write|NotebookEdit", "hooks": [{ "type": "command", "command": "node", "args": ["<cliPath>", "hook", "pre-tool-use"], "timeout": 15 }] }`
 
-- [ ] Failing tests: creates the file; keeps other hooks and settings; second run is `unchanged` and byte-identical; a moved checkout is `updated` with one entry left; invalid JSON throws and the file is unchanged; a byte-order mark is accepted; `--local` target; status lists running sessions, leases and intents, and says when there is no store.
-- [ ] Implement. Tests pass. Commit.
+- [x] Failing tests: creates the file; keeps other hooks and settings; second run is `unchanged` and byte-identical; a moved checkout is `updated` with one entry left; invalid JSON throws and the file is unchanged; a byte-order mark is accepted; `--local` target; status lists running sessions, leases and intents, and says when there is no store.
+- [x] Implement. Tests pass. Commit.
 
 ### Task 5: Checks, real clients, documents
 
-- [ ] `pnpm build`, `typecheck`, `lint`, `pnpm -r --no-bail test`; tests again with `TEMP` and `TMP` set to a short path.
-- [ ] Two real Claude Code sessions in a throwaway repository, as in the spec, including `/clear`. Measure the time added to an edit.
-- [ ] Update `docs/LOCAL_SETUP.md` and `docs/BUILD_STATUS.md` with what was run. Commit. Ask before pushing.
+- [x] `pnpm build`, `typecheck`, `lint`, `pnpm -r --no-bail test`; tests again with `TEMP` and `TMP` set to a short path.
+- [x] Two real Claude Code sessions in a throwaway repository, as in the spec, including `/clear`. Measure the time added to an edit.
+- [x] Update `docs/LOCAL_SETUP.md` and `docs/BUILD_STATUS.md` with what was run. Commit. Ask before pushing.

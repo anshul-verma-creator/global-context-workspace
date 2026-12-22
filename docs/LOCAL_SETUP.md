@@ -96,6 +96,23 @@ args = ["/ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js"]
 
 Documentation used: https://developers.openai.com/codex/mcp, which redirects to https://learn.chatgpt.com/docs/extend/mcp?surface=cli (checked 2026-11-28).
 
+### OpenCode
+
+Add to `opencode.json` at the repository root. Run with OpenCode 1.18.30 on 2026-12-22.
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "context-workspace": {
+      "type": "local",
+      "command": ["node", "/ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js"],
+      "enabled": true
+    }
+  }
+}
+```
+
 ### VS Code
 
 Put this in `.vscode/mcp.json` in the repository (or open "MCP: Open User Configuration" for your profile). The top-level key is `servers`, not `mcpServers`:

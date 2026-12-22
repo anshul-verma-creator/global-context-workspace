@@ -9,7 +9,7 @@ The audit behind the status words is `docs/superpowers/plans/2026-11-12-loose-en
 ## Current state
 
 - Current phase: Build Plan phases 0 to 30 have been built in some form. None of the later phases is closed against its acceptance criteria except where the matrix says `Working`.
-- Milestone: M0 and M1 are implemented and tested (M0 closes when CI is green on GitHub). M1 is proven by real-process tests; it has not yet been run with two real clients (see "Local multi-agent — real clients"). Next is M2 or M3 (see "Next step").
+- Milestone: M0 and M1 are implemented and tested (M0 closes when CI is green on GitHub). M1 is proven by real-process tests; it has been run with two real agents of one client, not yet with two different clients (see "Local multi-agent — real clients"). Next is M2 or M3 (see "Next step").
 - Release state: the local multi-agent server is usable on one machine (`docs/LOCAL_SETUP.md`). The cloud server is not releasable: it has no authentication (LE-60) and nothing connects a local runtime to it (LE-63).
 
 ## Tests run
@@ -187,20 +187,20 @@ Still open and most relevant to trust today:
 
 ## Local multi-agent — real clients
 
-Not run yet.
+Partly run on 2026-12-22. All eight steps passed with two real OpenCode 1.18.30 agents (separate processes, different models), which is one kind of client, not two. Claude Code 2.1.317 connected and listed all 11 tools; its other steps were not run because its login had expired. No client rejected a tool name or the protocol version.
 
 The eight steps below are run by the developer with two different real clients on one repository, following `docs/LOCAL_SETUP.md` "Check it works". Record pass or fail per client pair, and note any client that rejects a tool name or the negotiated protocol version.
 
-| Step | Check | Pair 1: ______ + ______ | Pair 2: ______ + ______ |
+| Step | Check | Pair 1: OpenCode + OpenCode | Pair 2: Claude Code + OpenCode |
 |---|---|---|---|
-| 1 | Both clients list 11 tools | | |
-| 2 | A reports a decision; B's `context_current` shows it with A's label | | |
-| 3 | A reports an intent on a file; B reports one on the same file and is warned | | |
-| 4 | A leases the file; B's lease is blocked | | |
-| 5 | B's agent actually declines to edit when blocked | | |
-| 6 | A hands off; B's lease now succeeds | | |
-| 7 | B sees the handoff | | |
-| 8 | A's client is closed; A's leases are gone | | |
+| 1 | Both clients list 11 tools | Pass | Pass |
+| 2 | A reports a decision; B's `context_current` shows it with A's label | Pass | Not run |
+| 3 | A reports an intent on a file; B reports one on the same file and is warned | Pass | Not run |
+| 4 | A leases the file; B's lease is blocked | Pass | Not run |
+| 5 | B's agent actually declines to edit when blocked | Pass | Not run |
+| 6 | A hands off; B's lease now succeeds | Pass | Not run |
+| 7 | B sees the handoff | Pass | Not run |
+| 8 | A's client is closed; A's leases are gone | Pass on a normal exit. After a force-kill the lease stays until it expires (up to 15 minutes), as designed | Not run |
 
 ## Removed files
 

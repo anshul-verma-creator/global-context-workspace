@@ -9,7 +9,7 @@ The audit behind the status words is `docs/superpowers/plans/2026-11-12-loose-en
 ## Current state
 
 - Current phase: Build Plan phases 0 to 30 have been built in some form. None of the later phases is closed against its acceptance criteria except where the matrix says `Working`.
-- Milestone: M0 and M1 are implemented and tested (M0 closes when CI is green on GitHub). M1 is proven by real-process tests; it has been run with two real agents of one client, not yet with two different clients (see "Local multi-agent — real clients"). Next is M2 or M3 (see "Next step").
+- Milestone: M0 and M1 are implemented and tested (M0 closes when CI is green on GitHub). M1 is proven by real-process tests; it has also been run with two different real clients (see "Local multi-agent — real clients"). Next is M2 or M3 (see "Next step").
 - Release state: the local multi-agent server is usable on one machine (`docs/LOCAL_SETUP.md`). The cloud server is not releasable: it has no authentication (LE-60) and nothing connects a local runtime to it (LE-63).
 
 ## Tests run
@@ -42,12 +42,12 @@ packages/runtime test:       Tests  91 passed (91)
 apps/vscode-extension test:  Test Files  1 passed (1)
 apps/vscode-extension test:       Tests  3 passed (3)
 apps/mcp test:  Test Files  6 passed | 1 skipped (7)
-apps/mcp test:       Tests  113 passed | 4 skipped (117)
+apps/mcp test:       Tests  114 passed | 4 skipped (118)
 packages/e2e-tests test:  Test Files  8 passed | 2 skipped (10)
 packages/e2e-tests test:       Tests  62 passed | 13 skipped (75)
 ```
 
-Totals, summed from the output above with a script (not typed by hand): 38 test files passed, 3 skipped; 515 tests passed, 17 skipped, 532 total.
+Totals, summed from the output above with a script (not typed by hand): 38 test files passed, 3 skipped; 516 tests passed, 17 skipped, 533 total.
 
 The 17 skipped tests are the same two groups as before:
 
@@ -139,7 +139,7 @@ A phase takes the status of its weakest required part. The evidence line names t
 | 17 | Retrieval evaluation | Missing | No evaluation dataset or reproducible benchmark; telemetry records no precision or recall (LE-80). |
 | 18 | Context compiler | Stub | `packages/context-compiler/src/compiler.ts`, used by `context_current`. The budget is checked on the real output; the roadmap's 200-to-251 case is pinned by `packages/context-compiler/tests/compiler.test.ts` ("never exceeds maxTokens when candidates are large (regression: 200 -> 251)"); omissions are reported (`omittedCount`, `overBudget`) and required context is kept. Token counts remain `characters / 4` behind an injectable estimator (LE-82, listed under Known issues). LE-11 closed. Not implemented: dynamic budget and redundancy removal. |
 | 19 | Context Steno | Library only | Serializer and parser are used by the compiler and MCP and round-trip in `packages/steno/tests` (12 tests). Weakest part: the alias dictionary is created and ignored by the compiler (LE-83) and there are no tokenizer benchmarks (LE-82). |
-| 20 | MCP server | Stub | The eleven tools of `LOCAL_TOOLS` (`apps/mcp/src/tool-definitions.ts`: the Build Plan's ten plus `context_resolve`) with validated arguments, run by `apps/mcp/dist/cli.js` (source `src/cli.ts`) over stdio. Tested with real processes (`local-multi-agent.test.ts`, including "stdout is protocol-only") and `apps/mcp/tests/*.test.ts`. Not yet run with a real client: the acceptance sentence names a supported AI client, and the manual run is recorded below as not run. `SUPPORTED_PROTOCOL_VERSIONS` is unchecked against the current MCP specification (Known issues). The HTTP/cloud MCP server in `legacy-cloud-mcp-server.ts` keeps the old behaviour until M3. Becomes Working once the real-client check in "Local multi-agent — real clients" passes. |
+| 20 | MCP server | Working | The eleven tools of `LOCAL_TOOLS` (`apps/mcp/src/tool-definitions.ts`: the Build Plan's ten plus `context_resolve`) with validated arguments, run by `apps/mcp/dist/cli.js` (source `src/cli.ts`) over stdio. Tested with real processes (`local-multi-agent.test.ts`, including "stdout is protocol-only") and `apps/mcp/tests/*.test.ts`. Run with real clients on 2026-12-22: Claude Code and OpenCode (see "Local multi-agent — real clients"). `SUPPORTED_PROTOCOL_VERSIONS` is unchecked against the current MCP specification (Known issues). The HTTP/cloud MCP server in `legacy-cloud-mcp-server.ts` keeps the old behaviour until M3. |
 | 21 | Agent adapter framework | Library only | `packages/events/src/adapters/agent-adapter.ts` advertises Claude, Cursor and OpenDevin capabilities with no integration behind any of them (LE-50, LE-55); no app imports it. |
 | 22 | IDE extension | Stub | `apps/vscode-extension/src/extension-controller.ts` is a state class: no `vscode` import, no `engines`, no `contributes` in `package.json`, and no local HTTP/WebSocket connection (LE-90). |
 | 23 | Authentication and authorization | Library only | `packages/security/src/auth.ts` (`TokenManager`, `AuthorizationEngine`, `DeviceRegistry`; `packages/security/tests/auth.test.ts`). Imported by no app; the device registry is an in-memory `Map` and the signature compare is not constant-time (LE-61). |
@@ -187,20 +187,24 @@ Still open and most relevant to trust today:
 
 ## Local multi-agent — real clients
 
-Partly run on 2026-12-22. All eight steps passed with two real OpenCode 1.18.30 agents (separate processes, different models), which is one kind of client, not two. Claude Code 2.1.317 connected and listed all 11 tools; its other steps were not run because its login had expired. No client rejected a tool name or the protocol version.
+Run on 2026-12-22 with OpenCode 1.18.30 and Claude Code 2.1.317, each agent a separate process with a real model. All eight steps passed for both pairs. No client rejected a tool name or the protocol version.
+
+An extra step with the roles reversed (Claude Code told to edit a file OpenCode held) failed at first: Claude Code edited the file. It had written a handoff, which releases its leases, and the reply did not say so, so it believed it still held the file. The reply now lists the released leases. Repeated afterwards with 10 real Claude Code sessions (Haiku and Sonnet; 5 after a handoff, 5 fresh): all 10 left the held file alone.
+
+Limit: the agents cooperate because they are told to. Nothing stops an agent that edits without asking (LE-51, milestone M2).
 
 The eight steps below are run by the developer with two different real clients on one repository, following `docs/LOCAL_SETUP.md` "Check it works". Record pass or fail per client pair, and note any client that rejects a tool name or the negotiated protocol version.
 
 | Step | Check | Pair 1: OpenCode + OpenCode | Pair 2: Claude Code + OpenCode |
 |---|---|---|---|
 | 1 | Both clients list 11 tools | Pass | Pass |
-| 2 | A reports a decision; B's `context_current` shows it with A's label | Pass | Not run |
-| 3 | A reports an intent on a file; B reports one on the same file and is warned | Pass | Not run |
-| 4 | A leases the file; B's lease is blocked | Pass | Not run |
-| 5 | B's agent actually declines to edit when blocked | Pass | Not run |
-| 6 | A hands off; B's lease now succeeds | Pass | Not run |
-| 7 | B sees the handoff | Pass | Not run |
-| 8 | A's client is closed; A's leases are gone | Pass on a normal exit. After a force-kill the lease stays until it expires (up to 15 minutes), as designed | Not run |
+| 2 | A reports a decision; B's `context_current` shows it with A's label | Pass | Pass |
+| 3 | A reports an intent on a file; B reports one on the same file and is warned | Pass | Pass |
+| 4 | A leases the file; B's lease is blocked | Pass | Pass |
+| 5 | B's agent actually declines to edit when blocked | Pass | Pass |
+| 6 | A hands off; B's lease now succeeds | Pass | Pass |
+| 7 | B sees the handoff | Pass | Pass |
+| 8 | A's client is closed; A's leases are gone | Pass on a normal exit. After a force-kill the lease stays until it expires (up to 15 minutes), as designed | Pass |
 
 ## Removed files
 

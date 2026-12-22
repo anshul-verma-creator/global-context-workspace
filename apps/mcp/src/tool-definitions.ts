@@ -85,7 +85,7 @@ export const LOCAL_TOOLS: ToolDef[] = [
   {
     name: 'context_handoff',
     description:
-      'Get the latest handoff at the start of a session to understand recent progress, or record a new handoff after completing meaningful work to preserve context and next steps for subsequent agents.',
+      'Get the latest handoff at the start of a session to understand recent progress, or record a new handoff after completing meaningful work to preserve context and next steps for subsequent agents. Creating a handoff releases your leases.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -241,7 +241,8 @@ export const LOCAL_SERVER_INSTRUCTIONS = `When working on a repository connected
 - When beginning work on shared files or modules, declare planned changes with context_report_intent, and check for concurrent work using context_conflicts or context_lease.
 - When making non-trivial architectural, design, or implementation decisions, record them with context_report_decision (or supersede earlier decisions with supersedesId).
 - When introducing temporary stubs, mocks, or placeholders, report them with context_report_placeholder, and mark them done with context_resolve once they no longer apply.
-- When completing a milestone, session, or significant task, record progress and next steps with context_handoff.
+- Edit a shared file only while you hold its lease: call context_lease (action acquire) first, every time, even if you held it earlier in the session.
+- When completing a milestone, session, or significant task, record progress and next steps with context_handoff. This releases your leases.
 - If a tool result starts with BLOCKED:, do not edit that file. If it starts with CONFIRM:, ask the developer first before continuing.
 These tools provide project memory across sessions and agents. Do not wait for the developer to explicitly say "use MCP" to call them.`;
 

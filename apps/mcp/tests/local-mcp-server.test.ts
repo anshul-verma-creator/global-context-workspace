@@ -492,6 +492,16 @@ describe('handoff and resolve', () => {
     expect(got).toContain('NEXT_STEP: ship it');
   });
 
+  it('tells the agent which leases a handoff released, and nothing when it held none', async () => {
+    await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });
+    await call(a, 'context_lease', { action: 'acquire', resource: 'src/b.ts' });
+    const made = await call(a, 'context_handoff', { action: 'create', summary: 'done' });
+    expect(made.text).toContain(
+      'LEASES RELEASED: a.ts, src/b.ts. You no longer hold them; take a lease again with context_lease before editing.',
+    );
+    expect((await call(a, 'context_handoff', { action: 'create', summary: 'again' })).text).not.toContain('RELEASED');
+  });
+
   it('a refused handoff leaves my intents live and my leases held', async () => {
     await call(a, 'context_report_intent', { intent: 'x', targetResources: ['a.ts'] });
     await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' });

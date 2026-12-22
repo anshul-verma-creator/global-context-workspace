@@ -13,7 +13,7 @@ Paste the block below into your repository's `CLAUDE.md`, `AGENTS.md` or editor 
 - `Not stored:` means a write was refused (for example it contained a secret); fix it and retry.
 - Record choices as they happen with `context_report_decision`, stubs and mocks with `context_report_placeholder`, open questions with `context_report_question`.
 - When a placeholder or question you reported is dealt with, call `context_resolve` with its id.
-- When done, call `context_handoff` (action `create`), then release your leases (`context_lease`, action `release`).
+- When done, call `context_handoff` (action `create`). It releases your leases, so take a new one before any further edit.
 ```
 
 Two points for the person pasting it:

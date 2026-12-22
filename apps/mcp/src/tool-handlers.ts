@@ -506,12 +506,18 @@ const handoff: ToolHandler = (ctx, args, now) => {
   );
   let unclosed = 0;
   for (const id of intentIds) if (!resolveObject(ctx, id)) unclosed += 1;
-  for (const released of ctx.runtime.leases.release(repositoryId, sessionId, now)) leaseEvent(ctx, released, 'released');
+  const released = ctx.runtime.leases.release(repositoryId, sessionId, now);
+  for (const lease of released) leaseEvent(ctx, lease, 'released');
+  // Without this line an agent believes it still holds the file and edits it unchecked.
+  const freed =
+    released.length > 0
+      ? `\nLEASES RELEASED: ${released.map((lease) => lease.resource).join(', ')}. You no longer hold them; take a lease again with context_lease before editing.`
+      : '';
 
   const object = write.objects[0];
   const compact = object !== undefined ? formatHandoff(handoffs, object) : '';
   const warning = unclosed > 0 ? `\nWARNING: ${String(unclosed)} intent(s) could not be closed` : '';
-  return { text: `Handoff created [${createdId(write)}]\n${compact}${redactionNote(write)}${warning}` };
+  return { text: `Handoff created [${createdId(write)}]\n${compact}${redactionNote(write)}${freed}${warning}` };
 };
 
 const resolve: ToolHandler = (ctx, args) => {

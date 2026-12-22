@@ -7,6 +7,7 @@ import {
   OutboxStore,
   ContextObjectsStore,
   RelationsStore,
+  LeasesStore,
 } from '@context-workspace/database';
 import { createLogger } from '@context-workspace/shared';
 import { SessionManager } from './session-manager.js';
@@ -54,6 +55,7 @@ export class ContextRuntime {
   readonly outbox: OutboxStore;
   readonly objects: ContextObjectsStore;
   readonly relations: RelationsStore;
+  readonly leases: LeasesStore;
 
   // Runtime components
   readonly sessions: SessionManager;
@@ -74,6 +76,7 @@ export class ContextRuntime {
     this.outbox = new OutboxStore(this.db.db);
     this.objects = new ContextObjectsStore(this.db.db);
     this.relations = new RelationsStore(this.db.db);
+    this.leases = new LeasesStore(this.db.db);
 
     // Runtime components
     this.sessions = new SessionManager(this.rawSessions, this.capsules);

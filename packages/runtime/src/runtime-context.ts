@@ -13,7 +13,9 @@ import {
   ContextCompiler,
   type CompiledContext,
   type CompilerInput,
+  type ActiveConflict,
 } from '@context-workspace/context-compiler';
+import type { ContextObject } from '@context-workspace/protocol';
 import { createLogger } from '@context-workspace/shared';
 
 const log = createLogger({ component: 'runtime-context' });
@@ -35,6 +37,8 @@ export interface RuntimeContext {
   includedObjectIds: string[];
   /** Number of candidates dropped due to token budget */
   omittedCount: number;
+  /** True when required context alone exceeds the budget */
+  overBudget: boolean;
   /** Retrieval result — available for telemetry / evaluation */
   retrieval: RetrievalResult;
   /** Milliseconds spent assembling this context */
@@ -46,6 +50,10 @@ export interface RuntimeContextOptions {
   maxTokens?: number;
   /** Alias dictionary scope key. Default: session.id */
   scope?: string;
+  /** Active conflicts to show in the compiled context */
+  conflicts?: ActiveConflict[];
+  /** Objects that must always be included regardless of budget */
+  required?: ContextObject[];
 }
 
 /**
@@ -108,10 +116,11 @@ export class RuntimeContextAssembler {
     // Stage 2: Compile — all candidates are optional; hard-required is empty
     // (specific hard-required objects can be added by the caller via query.types)
     const compilerInput: CompilerInput = {
-      required: [],
+      required: options.required ?? [],
       candidates: retrieval.candidates,
       maxTokens,
       scope,
+      ...(options.conflicts !== undefined ? { conflicts: options.conflicts } : {}),
     };
 
     const compiled: CompiledContext = this.compiler.compile(compilerInput);
@@ -132,6 +141,7 @@ export class RuntimeContextAssembler {
       estimatedTokens: compiled.estimatedTokens,
       includedObjectIds: compiled.includedObjectIds,
       omittedCount: compiled.omittedCount,
+      overBudget: compiled.overBudget,
       retrieval,
       assemblyMs,
     };

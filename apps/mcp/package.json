@@ -12,6 +12,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src --max-warnings 143",
     "start": "node dist/http.js",
     "start:http": "node dist/http.js",
     "start:stdio": "node dist/cli.js",
@@ -23,6 +24,7 @@
     "@context-workspace/protocol": "workspace:*",
     "@context-workspace/database": "workspace:*",
     "@context-workspace/runtime": "workspace:*",
+    "@context-workspace/security": "workspace:*",
     "@context-workspace/retrieval": "workspace:*",
     "@context-workspace/context-compiler": "workspace:*",
     "@context-workspace/steno": "workspace:*",

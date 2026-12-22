@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateId, prefixedId } from '../src/id.js';
+import { generateId, prefixedId, derivedId } from '../src/id.js';
 import { ok, err, isOk, isErr, mapResult } from '../src/result.js';
 import { sha256, contentHash } from '../src/hash.js';
 import { nowMs, Duration } from '../src/time.js';
@@ -12,6 +12,14 @@ import {
 import { optionalEnv, optionalEnvInt, optionalEnvBool } from '../src/config.js';
 
 describe('id', () => {
+  it('derivedId is stable, distinct per seed, and UUID-v4 shaped', () => {
+    expect(derivedId('evt_1:0')).toBe(derivedId('evt_1:0'));
+    expect(derivedId('evt_1:0')).not.toBe(derivedId('evt_1:1'));
+    expect(derivedId('x')).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  });
+
   it('generates valid UUID v4', () => {
     const id = generateId();
     expect(id).toMatch(

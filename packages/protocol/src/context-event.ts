@@ -87,6 +87,7 @@ export type EventPayload =
   | PlaceholderDeclaredPayload
   | HandoffCreatedPayload
   | AssumptionDeclaredPayload
+  | ContextResolvedPayload
   | LeasePayload
   | GenericPayload;
 
@@ -187,6 +188,8 @@ export interface DecisionDeclaredPayload {
   alternatives?: string[];
   resources?: string[];
   requiresConfirmation?: boolean;
+  /** Id of an earlier decision this one replaces */
+  supersedesId?: string;
 }
 
 export interface QuestionDeclaredPayload {
@@ -229,6 +232,12 @@ export interface AssumptionDeclaredPayload {
   assumption: string;
   basis?: string;
   confidence?: number;
+}
+
+export interface ContextResolvedPayload {
+  kind: 'context.resolved';
+  objectId: string;
+  resolution?: string;
 }
 
 export interface LeasePayload {

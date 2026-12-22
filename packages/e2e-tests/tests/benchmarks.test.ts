@@ -74,6 +74,9 @@ describe('Phase 27 — Performance Benchmarks', () => {
       events.push({
         eventId: `evt-bench-${i}`,
         protocolVersion: '1.0.0',
+        workspaceId: 'ws_test',
+        userId: 'user_test',
+        deviceId: 'device_test',
         type: 'task.progress',
         source: 'agent',
         visibility: 'repository',
@@ -101,6 +104,9 @@ describe('Phase 27 — Performance Benchmarks', () => {
       eventsStore.insertIdempotent({
         eventId: `evt-lookup-${i}`,
         protocolVersion: '1.0.0',
+        workspaceId: 'ws_test',
+        userId: 'user_test',
+        deviceId: 'device_test',
         type: 'task.progress',
         source: 'agent',
         visibility: 'repository',
@@ -129,6 +135,9 @@ describe('Phase 27 — Performance Benchmarks', () => {
       eventsStore.insertIdempotent({
         eventId: id,
         protocolVersion: '1.0.0',
+        workspaceId: 'ws_test',
+        userId: 'user_test',
+        deviceId: 'device_test',
         type: 'task.progress',
         source: 'agent',
         visibility: 'repository',
@@ -168,6 +177,9 @@ describe('Phase 27 — Performance Benchmarks', () => {
       events.push({
         eventId: `evt-pipe-${i}`,
         protocolVersion: '1.0.0',
+        workspaceId: 'ws_test',
+        userId: 'user_test',
+        deviceId: 'device_test',
         type: 'agent:intent',
         source: 'agent',
         visibility: 'repository',

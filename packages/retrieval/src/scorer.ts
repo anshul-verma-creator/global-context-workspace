@@ -1,4 +1,4 @@
-import { nowMs } from '@context-workspace/shared';
+import { nowMs, resourceKey } from '@context-workspace/shared';
 import type {
   ContextObject,
   ContextAuthority,
@@ -78,10 +78,12 @@ export class ContextObjectScorer {
     if (obj.resource === undefined) return 0;
     if (query.resources === undefined || query.resources.length === 0) return 0;
 
-    for (const resource of query.resources) {
-      if (obj.resource === resource) return 1.0; // Exact match
+    const mine = resourceKey(obj.resource);
+    for (const queried of query.resources) {
+      const resource = resourceKey(queried);
+      if (mine === resource) return 1.0; // Exact match
       // Partial path match (e.g., directory-level)
-      if (resource.startsWith(obj.resource) || obj.resource.startsWith(resource)) {
+      if (resource.startsWith(mine) || mine.startsWith(resource)) {
         return 0.5;
       }
     }

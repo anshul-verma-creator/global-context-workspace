@@ -8,7 +8,7 @@ import { EventsStore } from '../src/events-store.js';
 import { OutboxStore, computeNextRetryAt } from '../src/outbox-store.js';
 import { ContextObjectsStore } from '../src/context-objects-store.js';
 import { RelationsStore } from '../src/relations-store.js';
-import { DuplicateEventError } from '@context-workspace/shared';
+import { DuplicateEventError, StorageError } from '@context-workspace/shared';
 import type { ContextEvent } from '@context-workspace/protocol';
 import { EventTypes, EventVisibility, EventSources, PROTOCOL_VERSION } from '@context-workspace/protocol';
 import path from 'node:path';
@@ -44,7 +44,7 @@ describe('LocalDb', () => {
     const { db, tmpDir } = makeTmpDb();
     try {
       const version = getSchemaVersion(db.db);
-      expect(version).toBeGreaterThan(0);
+      expect(version).toBe(11);
     } finally {
       db.close();
       fs.rmSync(tmpDir, { recursive: true });
@@ -271,6 +271,36 @@ describe('EventsStore', () => {
     expect(() => store.insert(event)).toThrow(DuplicateEventError);
   });
 
+  it('round-trips workspace, user, device and agent identity', () => {
+    const event = makeEvent({ userId: 'u', deviceId: 'd', agentId: 'a', workspaceId: 'w' });
+    store.insert(event);
+    expect(store.getById(event.eventId)).toMatchObject({
+      userId: 'u',
+      deviceId: 'd',
+      agentId: 'a',
+      workspaceId: 'w',
+    });
+    const idem = makeEvent({ userId: 'u2', deviceId: 'd2', workspaceId: 'w2' });
+    store.insertIdempotent(idem);
+    const got = store.getById(idem.eventId);
+    expect(got).toMatchObject({ userId: 'u2', deviceId: 'd2', workspaceId: 'w2' });
+    expect(got?.agentId).toBeUndefined();
+  });
+
+  it('insertIdempotent throws StorageError and stores nothing when a NOT NULL column is missing', () => {
+    const { userId: _omitted, ...rest } = makeEvent();
+    const bad = rest as unknown as ContextEvent;
+    expect(() => store.insertIdempotent(bad)).toThrow(StorageError);
+    expect(store.getById(bad.eventId)).toBeUndefined();
+  });
+
+  it('insertIdempotent returns true then false for the same event and keeps one row', () => {
+    const event = makeEvent({ repositoryId: 'repo_dup' });
+    expect(store.insertIdempotent(event)).toBe(true);
+    expect(store.insertIdempotent(event)).toBe(false);
+    expect(store.countByRepository('repo_dup')).toBe(1);
+  });
+
   it('insertIdempotent returns false on duplicate', () => {
     const event = makeEvent();
     expect(store.insertIdempotent(event)).toBe(true);
@@ -400,6 +430,45 @@ describe('ContextObjectsStore', () => {
   afterEach(() => {
     db.close();
     fs.rmSync(tmpDir, { recursive: true });
+  });
+
+  it('repository-visible objects are listed for another capsule; capsule-visible are not', () => {
+    const make = (o: { capsuleId: string; visibility: 'repository' | 'capsule'; id: string }): void => {
+      store.create(
+        {
+          repositoryId: 'repo_1',
+          capsuleId: o.capsuleId,
+          type: 'DECISION',
+          scope: 'repository',
+          status: 'active',
+          authority: 'agent_explicit',
+          visibility: o.visibility,
+          provenance: { sourceEventIds: [] },
+          content: { kind: 'decision', description: 'd', requiresConfirmation: false },
+        },
+        o.id,
+      );
+    };
+    make({ capsuleId: 'capA', visibility: 'repository', id: 'shared' });
+    make({ capsuleId: 'capA', visibility: 'capsule', id: 'private' });
+    const ids = store.list({ repositoryId: 'repo_1', capsuleId: 'capB' }).map((o) => o.id);
+    expect(ids).toContain('shared');
+    expect(ids).not.toContain('private');
+  });
+
+  it('updatedAfter filters on updated_at', () => {
+    const o = store.create({
+      repositoryId: 'repo_1',
+      type: 'DECISION',
+      scope: 'repository',
+      status: 'active',
+      authority: 'agent_explicit',
+      visibility: 'repository',
+      provenance: { sourceEventIds: [] },
+      content: { kind: 'decision', description: 'd', requiresConfirmation: false },
+    });
+    expect(store.list({ repositoryId: 'repo_1', updatedAfter: o.updatedAt }).map((x) => x.id)).toEqual([]);
+    expect(store.list({ repositoryId: 'repo_1', updatedAfter: o.updatedAt - 1 }).map((x) => x.id)).toEqual([o.id]);
   });
 
   it('creates and retrieves a DECISION object', () => {

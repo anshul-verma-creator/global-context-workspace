@@ -72,6 +72,7 @@ function serializeBlock(
       if (block.resources !== undefined && block.resources.length > 0) {
         lines.push(`  files: ${block.resources.map(applyAliases).join(', ')}`);
       }
+      if (block.by !== undefined) lines.push(`  by: ${block.by}`);
       return lines;
     }
 
@@ -149,6 +150,7 @@ function serializeBlock(
         lines.push(`  issues:`);
         for (const issue of block.issues) lines.push(`    - ${applyAliases(issue)}`);
       }
+      if (block.by !== undefined) lines.push(`  by: ${block.by}`);
       return lines;
     }
 

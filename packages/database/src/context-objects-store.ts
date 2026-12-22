@@ -68,6 +68,8 @@ export interface ContextObjectFilter {
   types?: ContextObjectType[];
   statuses?: ContextObjectStatus[];
   resource?: string;
+  /** Only objects with updated_at strictly greater than this. */
+  updatedAfter?: number;
   limit?: number;
   offset?: number;
 }
@@ -147,7 +149,9 @@ export class ContextObjectsStore {
     const params: (string | number)[] = [filter.repositoryId];
 
     if (filter.capsuleId !== undefined) {
-      conditions.push('(capsule_id = ? OR capsule_id IS NULL)');
+      conditions.push(
+        "(capsule_id = ? OR capsule_id IS NULL OR visibility IN ('repository','workspace'))",
+      );
       params.push(filter.capsuleId);
     }
 
@@ -164,8 +168,13 @@ export class ContextObjectsStore {
     }
 
     if (filter.resource !== undefined) {
-      conditions.push('resource = ?');
+      conditions.push('resource = ? COLLATE NOCASE');
       params.push(filter.resource);
+    }
+
+    if (filter.updatedAfter !== undefined) {
+      conditions.push('updated_at > ?');
+      params.push(filter.updatedAfter);
     }
 
     const limit = filter.limit ?? 100;

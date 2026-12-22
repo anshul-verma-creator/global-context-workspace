@@ -136,6 +136,9 @@ describe('Phase 26 — Failure and Recovery Tests', () => {
     const evt: ContextEvent = {
       eventId: 'evt-offline-1',
       protocolVersion: '1.0.0',
+      workspaceId: 'ws_test',
+      userId: 'user_test',
+      deviceId: 'device_test',
       type: 'task.started',
       source: 'agent',
       visibility: 'repository',
@@ -165,6 +168,9 @@ describe('Phase 26 — Failure and Recovery Tests', () => {
       {
         eventId: 'e-rebuild-1',
         protocolVersion: '1.0.0',
+        workspaceId: 'ws_test',
+        userId: 'user_test',
+        deviceId: 'device_test',
         type: 'agent:session:started',
         source: 'agent',
         visibility: 'repository',
@@ -178,6 +184,9 @@ describe('Phase 26 — Failure and Recovery Tests', () => {
       {
         eventId: 'e-rebuild-2',
         protocolVersion: '1.0.0',
+        workspaceId: 'ws_test',
+        userId: 'user_test',
+        deviceId: 'device_test',
         type: 'file:change',
         source: 'filesystem',
         visibility: 'repository',
@@ -207,6 +216,9 @@ describe('Phase 26 — Failure and Recovery Tests', () => {
     const evt: ContextEvent = {
       eventId: 'evt-crash-1',
       protocolVersion: '1.0.0',
+      workspaceId: 'ws_test',
+      userId: 'user_test',
+      deviceId: 'device_test',
       type: 'task.started',
       source: 'agent',
       visibility: 'repository',
@@ -232,6 +244,9 @@ describe('Phase 26 — Failure and Recovery Tests', () => {
     const evt: ContextEvent = {
       eventId: 'evt-dup-1',
       protocolVersion: '1.0.0',
+      workspaceId: 'ws_test',
+      userId: 'user_test',
+      deviceId: 'device_test',
       type: 'decision.declared',
       source: 'agent',
       visibility: 'repository',
@@ -256,6 +271,9 @@ describe('Phase 26 — Failure and Recovery Tests', () => {
     const evtSeq2: ContextEvent = {
       eventId: 'evt-ooo-2',
       protocolVersion: '1.0.0',
+      workspaceId: 'ws_test',
+      userId: 'user_test',
+      deviceId: 'device_test',
       type: 'task.progress',
       source: 'agent',
       visibility: 'repository',
@@ -268,6 +286,9 @@ describe('Phase 26 — Failure and Recovery Tests', () => {
     const evtSeq1: ContextEvent = {
       eventId: 'evt-ooo-1',
       protocolVersion: '1.0.0',
+      workspaceId: 'ws_test',
+      userId: 'user_test',
+      deviceId: 'device_test',
       type: 'task.started',
       source: 'agent',
       visibility: 'repository',

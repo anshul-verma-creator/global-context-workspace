@@ -114,6 +114,8 @@ describe('Phase 30 — Final Acceptance: Complete System Chain Verification', ()
       sessionId,
       agentId: 'agent-alice-session-1',
       workspaceId: WORKSPACE_ID,
+      userId: 'user_alice',
+      deviceId: 'dev_agent_a',
       clientSequence: 1,
       timestamp: Date.now(),
       payload: {

@@ -12,7 +12,8 @@
     { "path": "../../packages/retrieval" },
     { "path": "../../packages/context-compiler" },
     { "path": "../../packages/steno" },
-    { "path": "../../packages/runtime" }
+    { "path": "../../packages/runtime" },
+    { "path": "../../packages/security" }
   ],
   "include": ["src/**/*"]
 }

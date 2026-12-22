@@ -11,6 +11,7 @@
     "test:recovery": "vitest run tests/failure-recovery.test.ts",
     "test:benchmarks": "vitest run tests/benchmarks.test.ts",
     "test:security": "vitest run tests/security-audit.test.ts",
+    "test:live": "vitest run tests/live",
     "test:prod": "vitest run tests/production-packaging.test.ts",
     "test:acceptance": "vitest run tests/final-acceptance.test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"

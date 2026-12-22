@@ -1,7 +1,7 @@
 import type { ContextObject, ContextObjectType } from '@context-workspace/protocol';
 import type { ContextObjectsStore } from '@context-workspace/database';
 import type { RelationsStore } from '@context-workspace/database';
-import { createLogger } from '@context-workspace/shared';
+import { createLogger, resourceKey } from '@context-workspace/shared';
 import type {
   RetrievalQuery,
   RetrievalCandidate,
@@ -88,14 +88,19 @@ export class RetrievalEngine {
 
     // --- Stage 2: Exact resource match ---
     const exactMatches = new Set<string>();
+    const exactObjects: ContextObject[] = [];
     if (query.resources !== undefined && query.resources.length > 0) {
       for (const resource of query.resources) {
         const resourceObjs = this.objStore.list({
           repositoryId: query.repositoryId,
           resource,
+          ...(query.capsuleId !== undefined ? { capsuleId: query.capsuleId } : {}),
+          ...(types !== undefined ? { types } : {}),
+          statuses: query.statuses ?? ['active', 'confirmed', 'candidate'],
           limit: 50,
         });
         for (const obj of resourceObjs) {
+          if (!exactMatches.has(obj.id)) exactObjects.push(obj);
           exactMatches.add(obj.id);
         }
       }
@@ -148,6 +153,12 @@ export class RetrievalEngine {
       const stages: Set<RetrievalStage> = new Set(['exact']);
       if (exactMatches.has(obj.id)) stages.add('exact');
       allCandidates.set(obj.id, { object: obj, stages });
+    }
+
+    for (const obj of exactObjects) {
+      if (!allCandidates.has(obj.id)) {
+        allCandidates.set(obj.id, { object: obj, stages: new Set(['exact']) });
+      }
     }
 
     for (const obj of graphObjects) {
@@ -236,11 +247,11 @@ export class RetrievalEngine {
       return candidates;
     }
 
-    const resourceSet = new Set(query.resources);
+    const resourceSet = new Set(query.resources.map(resourceKey));
 
     return candidates
       .map((c) => {
-        if (c.object.resource !== undefined && resourceSet.has(c.object.resource)) {
+        if (c.object.resource !== undefined && resourceSet.has(resourceKey(c.object.resource))) {
           return {
             ...c,
             score: c.score * 1.5,

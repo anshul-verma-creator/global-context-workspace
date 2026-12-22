@@ -26,6 +26,8 @@ function makeEvent(overrides: Partial<ContextEvent> = {}): ContextEvent {
     repositoryId: 'repo_1',
     agentId: 'agent_a',
     workspaceId: 'ws_1',
+    userId: 'user_1',
+    deviceId: 'device_1',
     clientSequence: 1,
     timestamp: Date.now(),
     payload: { note: `event-${id}` },

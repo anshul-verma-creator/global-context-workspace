@@ -18,7 +18,7 @@
     "test": "vitest run",
     "test:unit": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint src",
+    "lint": "eslint src --max-warnings 18",
     "clean": "rm -rf dist *.tsbuildinfo"
   },
   "dependencies": {

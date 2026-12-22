@@ -20,3 +20,8 @@ export * from './runtime-context.js';
 export * from './sync-client.js';
 export * from './placeholders.js';
 export * from './handoffs.js';
+export * from './repo-identity.js';
+export * from './resource-resolver.js';
+export * from './agent-identity.js';
+export * from './conflict-engine.js';
+export * from './context-writer.js';

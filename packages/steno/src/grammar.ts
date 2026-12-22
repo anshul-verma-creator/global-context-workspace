@@ -98,6 +98,8 @@ export interface StenoIntentBlock {
   id?: string;
   text: string;
   resources?: string[];
+  /** Author label of the declaring agent, e.g. `cursor (bob) #aaaa` */
+  by?: string;
 }
 
 export interface StenoDecisionBlock {
@@ -163,6 +165,8 @@ export interface StenoHandoffBlock {
   next?: string;
   blockers?: string[];
   issues?: string[];
+  /** Author label of the handing-off agent */
+  by?: string;
 }
 
 export interface StenoObservationBlock {

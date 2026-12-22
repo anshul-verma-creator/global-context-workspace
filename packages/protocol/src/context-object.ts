@@ -117,6 +117,12 @@ export interface ContextObjectProvenance {
   sessionId?: string;
   /** Capsule where this was created */
   capsuleId?: string;
+  /** Agent that authored the source event */
+  agentId?: string;
+  /** User that authored the source event */
+  userId?: string;
+  /** Device that authored the source event */
+  deviceId?: string;
   /** Human-readable origin description */
   description?: string;
 }

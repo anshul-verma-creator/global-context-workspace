@@ -12,6 +12,7 @@ export interface SpawnAgentOptions {
   home: string;
   user: string;
   clientName: string;
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface CallResult {
@@ -48,7 +49,11 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
   }
   if (env['NODE_ENV'] === 'test') delete env['NODE_ENV'];
   // The server must resolve its own database and repository; an ambient override would defeat that.
-  for (const key of ['CONTEXT_DB_PATH', 'CONTEXT_REPOSITORY_ID', 'CONTEXT_WORKSPACE_ID']) delete env[key];
+  // Nor may a test run from inside Claude Code pass on that session's id.
+  for (const key of ['CONTEXT_DB_PATH', 'CONTEXT_REPOSITORY_ID', 'CONTEXT_WORKSPACE_ID', 'CLAUDE_CODE_SESSION_ID']) {
+    delete env[key];
+  }
+  Object.assign(env, opts.env);
   const child = spawn(process.execPath, [CLI], {
     cwd: opts.cwd,
     stdio: ['pipe', 'pipe', 'pipe'],

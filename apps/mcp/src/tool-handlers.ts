@@ -1,4 +1,4 @@
-import { HandoffManager, PlaceholderManager, SEVERITY_ACTION, classify, resolveResource } from '@context-workspace/runtime';
+import { HandoffManager, PlaceholderManager, leaseBlockers, resolveResource } from '@context-workspace/runtime';
 import type { ConflictAction, DetectedConflict, WriteResult } from '@context-workspace/runtime';
 import { LEASE_DEFAULT_TTL_MS } from '@context-workspace/database';
 import type { LocalLease } from '@context-workspace/database';
@@ -162,11 +162,6 @@ const reportPlaceholder: ToolHandler = (ctx, args) => {
 
 // ---------------------------------------------------------------- leases
 
-/** The one rule for what stops a lease: block always, confirm unless the developer confirmed. */
-function stopsLease(action: ConflictAction, confirmed: boolean): boolean {
-  return action === 'block' || (action === 'confirm' && !confirmed);
-}
-
 function denial(found: DetectedConflict[], confirmed: boolean): ToolResult | undefined {
   const blocking = found.find((c) => c.action === 'block');
   if (blocking !== undefined) {
@@ -247,11 +242,7 @@ function acquireLease(ctx: LocalAgentContext, args: Record<string, unknown>, now
       ttlMs: num(args, 'ttlMs') ?? LEASE_DEFAULT_TTL_MS,
       now,
     },
-    (others) =>
-      others.filter((lease) => {
-        const severity = classify('lease', relateResources(resource, lease.resource));
-        return severity !== null && stopsLease(SEVERITY_ACTION[severity], confirmed);
-      }),
+    (others) => leaseBlockers(resource, others, confirmed),
   );
 
   if (!attempt.granted) {
@@ -302,7 +293,8 @@ function checkLease(ctx: LocalAgentContext, args: Record<string, unknown>, now: 
 
 function renewLeases(ctx: LocalAgentContext, now: number): ToolResult {
   const count = ctx.runtime.leases.touchSession(ctx.repo.repositoryId, ctx.identity.sessionId, now);
-  const latest = Math.max(0, ...myLeases(ctx, now).map((lease) => lease.expiresAt));
+  const asked = myLeases(ctx, now).filter((lease) => lease.source === 'agent');
+  const latest = Math.max(0, ...asked.map((lease) => lease.expiresAt));
   return {
     text: count === 0 ? 'Renewed 0 lease(s)' : `Renewed ${String(count)} lease(s) until ${iso(latest)}`,
   };

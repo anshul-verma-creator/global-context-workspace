@@ -1,4 +1,5 @@
 import os from 'node:os';
+import type { LocalSession } from '@context-workspace/database';
 
 export interface AgentIdentity {
   /** Slug: 'claude-code', 'cursor', 'unknown-agent'. */
@@ -25,6 +26,10 @@ function nonEmpty(value: string | undefined): string | undefined {
   return value !== undefined && value !== '' ? value : undefined;
 }
 
+function labelFor(agentKind: string, userId: string, sessionId: string): string {
+  return `${agentKind} (${userId}) #${sessionId.slice(0, 4)}`;
+}
+
 export function resolveAgentIdentity(input: {
   clientName?: string;
   env: NodeJS.ProcessEnv;
@@ -43,8 +48,30 @@ export function resolveAgentIdentity(input: {
     sessionId,
     userId,
     deviceId,
-    label: `${agentKind} (${userId}) #${sessionId.slice(0, 4)}`,
+    label: labelFor(agentKind, userId, sessionId),
   };
   if (input.branch !== undefined) identity.branch = input.branch;
   return identity;
+}
+
+/** The identity a stored session was opened with, for another process that acts for that session. */
+export function identityFromSession(session: LocalSession, branch?: string): AgentIdentity {
+  const agentKind = session.agentId?.split(':')[0] ?? 'unknown-agent';
+  return {
+    agentKind,
+    agentId: session.agentId ?? `${agentKind}:${session.userId}@${session.deviceId}`,
+    sessionId: session.id,
+    userId: session.userId,
+    deviceId: session.deviceId,
+    label: labelFor(agentKind, session.userId, session.id),
+    ...(branch !== undefined ? { branch } : {}),
+  };
+}
+
+/**
+ * The client's own id for this session, if it has one we can trust. Any program started from a
+ * Claude Code shell inherits CLAUDE_CODE_SESSION_ID, so it only counts when the client is Claude Code.
+ */
+export function nativeSessionId(clientName: string | undefined, env: NodeJS.ProcessEnv): string | undefined {
+  return clientName === 'claude-code' ? nonEmpty(env['CLAUDE_CODE_SESSION_ID']) : undefined;
 }

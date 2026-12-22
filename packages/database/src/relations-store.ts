@@ -33,8 +33,20 @@ function rowToRelation(row: RelationRow): ContextRelation {
 export class RelationsStore {
   private readonly db: Database.Database;
 
+  /** Search looks up relations for every object it scores, so statements are prepared once and reused. */
+  private readonly statements = new Map<string, Database.Statement>();
+
   constructor(db: Database.Database) {
     this.db = db;
+  }
+
+  private prepare<Params extends unknown[], Row>(sql: string): Database.Statement<Params, Row> {
+    let statement = this.statements.get(sql);
+    if (statement === undefined) {
+      statement = this.db.prepare(sql);
+      this.statements.set(sql, statement);
+    }
+    return statement as Database.Statement<Params, Row>;
   }
 
   create(params: {
@@ -81,7 +93,7 @@ export class RelationsStore {
   }
 
   getById(id: string): ContextRelation | undefined {
-    const stmt = this.db.prepare<[string], RelationRow>('SELECT * FROM relations WHERE id = ?');
+    const stmt = this.prepare<[string], RelationRow>('SELECT * FROM relations WHERE id = ?');
     const row = stmt.get(id);
     return row !== undefined ? rowToRelation(row) : undefined;
   }
@@ -92,12 +104,12 @@ export class RelationsStore {
     relationType?: RelationType,
   ): ContextRelation[] {
     if (relationType !== undefined) {
-      const stmt = this.db.prepare<[string, string], RelationRow>(
+      const stmt = this.prepare<[string, string], RelationRow>(
         'SELECT * FROM relations WHERE from_id = ? AND relation_type = ? ORDER BY created_at',
       );
       return stmt.all(fromId, relationType).map(rowToRelation);
     }
-    const stmt = this.db.prepare<[string], RelationRow>(
+    const stmt = this.prepare<[string], RelationRow>(
       'SELECT * FROM relations WHERE from_id = ? ORDER BY created_at',
     );
     return stmt.all(fromId).map(rowToRelation);
@@ -106,12 +118,12 @@ export class RelationsStore {
   /** Get all relations to a given object. */
   listTo(toId: string, relationType?: RelationType): ContextRelation[] {
     if (relationType !== undefined) {
-      const stmt = this.db.prepare<[string, string], RelationRow>(
+      const stmt = this.prepare<[string, string], RelationRow>(
         'SELECT * FROM relations WHERE to_id = ? AND relation_type = ? ORDER BY created_at',
       );
       return stmt.all(toId, relationType).map(rowToRelation);
     }
-    const stmt = this.db.prepare<[string], RelationRow>(
+    const stmt = this.prepare<[string], RelationRow>(
       'SELECT * FROM relations WHERE to_id = ? ORDER BY created_at',
     );
     return stmt.all(toId).map(rowToRelation);
@@ -119,7 +131,7 @@ export class RelationsStore {
 
   /** Get all relations involving an object (either direction). */
   listAll(objectId: string): ContextRelation[] {
-    const stmt = this.db.prepare<[string, string], RelationRow>(
+    const stmt = this.prepare<[string, string], RelationRow>(
       'SELECT * FROM relations WHERE from_id = ? OR to_id = ? ORDER BY created_at',
     );
     return stmt.all(objectId, objectId).map(rowToRelation);
@@ -127,10 +139,10 @@ export class RelationsStore {
 
   /** Get neighbors of an object via a specific relation type. */
   getNeighbors(objectId: string, relationType: RelationType): string[] {
-    const fromStmt = this.db.prepare<[string, string], { to_id: string }>(
+    const fromStmt = this.prepare<[string, string], { to_id: string }>(
       'SELECT to_id FROM relations WHERE from_id = ? AND relation_type = ?',
     );
-    const toStmt = this.db.prepare<[string, string], { from_id: string }>(
+    const toStmt = this.prepare<[string, string], { from_id: string }>(
       'SELECT from_id FROM relations WHERE to_id = ? AND relation_type = ?',
     );
 

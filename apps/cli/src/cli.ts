@@ -10,6 +10,9 @@ process.env['LOG_LEVEL'] ??= 'error';
 
 const USAGE = `Usage: context <command>
 
+  status                     agents, leases and intents in this repository
+  install-hooks [--local]    make Claude Code check every edit in this repository;
+                             --local writes .claude/settings.local.json, which is not shared
   hook pre-tool-use          check an edit; run by Claude Code, which passes JSON on stdin
 `;
 
@@ -31,10 +34,33 @@ async function hook(event: string | undefined): Promise<void> {
   }
 }
 
+async function status(): Promise<void> {
+  const { statusText } = await import('./status.js');
+  process.stdout.write(statusText({ cwd: process.cwd(), env: process.env, now: Date.now() }));
+}
+
+async function install(options: string[]): Promise<void> {
+  const { fileURLToPath } = await import('node:url');
+  const { resolveRepoIdentity } = await import('@context-workspace/runtime');
+  const { installHooks } = await import('./install-hooks.js');
+  const { file, outcome } = installHooks({
+    rootPath: resolveRepoIdentity(process.cwd(), process.env).rootPath,
+    cliPath: fileURLToPath(import.meta.url).replace(/\\/g, '/'),
+    local: options.includes('--local'),
+  });
+  process.stdout.write(`Edit hook ${outcome}: ${file}\n`);
+}
+
 async function main(args: string[]): Promise<void> {
   switch (args[0]) {
     case 'hook':
       await hook(args[1]);
+      return;
+    case 'status':
+      await status();
+      return;
+    case 'install-hooks':
+      await install(args.slice(1));
       return;
     default:
       process.stderr.write(USAGE);
@@ -42,4 +68,9 @@ async function main(args: string[]): Promise<void> {
   }
 }
 
-await main(process.argv.slice(2));
+try {
+  await main(process.argv.slice(2));
+} catch (err) {
+  process.stderr.write(`context: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.exitCode = 1;
+}

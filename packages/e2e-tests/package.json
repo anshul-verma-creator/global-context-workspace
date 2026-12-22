@@ -28,6 +28,7 @@
     "@context-workspace/runtime": "workspace:*",
     "@context-workspace/server": "workspace:*",
     "@context-workspace/mcp": "workspace:*",
+    "@context-workspace/cli": "workspace:*",
     "@context-workspace/vscode-extension": "workspace:*"
   },
   "devDependencies": {

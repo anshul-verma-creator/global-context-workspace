@@ -11,6 +11,8 @@ export interface LocalSession {
   deviceId: string;
   agentId?: string;
   nativeSessionId?: string;
+  /** Process id of the client that started this session's server. */
+  hostPid?: number;
   status: 'active' | 'idle' | 'ended';
   startedAt: number;
   endedAt?: number;
@@ -23,6 +25,7 @@ interface SessionRow {
   device_id: string;
   agent_id: string | null;
   native_session_id: string | null;
+  host_pid: number | null;
   status: string;
   started_at: number;
   ended_at: number | null;
@@ -36,6 +39,7 @@ function rowToSession(row: SessionRow): LocalSession {
     deviceId: row.device_id,
     ...(row.agent_id !== null ? { agentId: row.agent_id } : {}),
     ...(row.native_session_id !== null ? { nativeSessionId: row.native_session_id } : {}),
+    ...(row.host_pid !== null ? { hostPid: row.host_pid } : {}),
     status: row.status as LocalSession['status'],
     startedAt: row.started_at,
     ...(row.ended_at !== null ? { endedAt: row.ended_at } : {}),
@@ -58,6 +62,7 @@ export class SessionsStore {
     deviceId: string;
     agentId?: string;
     nativeSessionId?: string;
+    hostPid?: number;
     id?: string;
   }): LocalSession {
     const id = params.id ?? generateId();
@@ -66,8 +71,8 @@ export class SessionsStore {
     try {
       const stmt = this.db.prepare(`
         INSERT INTO sessions
-          (id, capsule_id, user_id, device_id, agent_id, native_session_id, status, started_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'active', ?)
+          (id, capsule_id, user_id, device_id, agent_id, native_session_id, host_pid, status, started_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)
       `);
       stmt.run(
         id,
@@ -76,6 +81,7 @@ export class SessionsStore {
         params.deviceId,
         params.agentId ?? null,
         params.nativeSessionId ?? null,
+        params.hostPid ?? null,
         now,
       );
     } catch (e) {
@@ -89,6 +95,7 @@ export class SessionsStore {
       deviceId: params.deviceId,
       ...(params.agentId !== undefined ? { agentId: params.agentId } : {}),
       ...(params.nativeSessionId !== undefined ? { nativeSessionId: params.nativeSessionId } : {}),
+      ...(params.hostPid !== undefined ? { hostPid: params.hostPid } : {}),
       status: 'active',
       startedAt: now,
     };
@@ -114,6 +121,18 @@ export class SessionsStore {
     );
     const row = stmt.get(nativeSessionId, 'ended');
     return row !== undefined ? rowToSession(row) : undefined;
+  }
+
+  /** Sessions of the repository that have not ended, newest first. A killed process leaves its session open. */
+  listOpen(repositoryId: string): LocalSession[] {
+    return this.db
+      .prepare<[string], SessionRow>(
+        `SELECT s.* FROM sessions s JOIN capsules c ON c.id = s.capsule_id
+         WHERE c.repository_id = ? AND s.status != 'ended'
+         ORDER BY s.started_at DESC`,
+      )
+      .all(repositoryId)
+      .map(rowToSession);
   }
 
   listByCapsule(capsuleId: string, status?: LocalSession['status']): LocalSession[] {

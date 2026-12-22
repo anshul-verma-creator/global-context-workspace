@@ -1,6 +1,6 @@
 # Global Context Workspace — Build Status
 
-_Last updated: 2026-12-22, together with the fix that gives every name of a file one resource path (`packages/runtime/src/resource-resolver.ts`)._
+_Last updated: 2026-12-22, together with the first slice of milestone M2: the Claude Code edit hook (`apps/cli`)._
 
 This document replaces an earlier version that claimed all 30 phases were complete and 202 of 202 tests passing. That claim was not true. Everything below is taken from commands run on 2026-11-12, 2026-11-28 or 2026-12-22, or from reading the cited file. Where a number appears it was pasted from command output, not typed.
 
@@ -9,12 +9,52 @@ The audit behind the status words is `docs/superpowers/plans/2026-11-12-loose-en
 ## Current state
 
 - Current phase: Build Plan phases 0 to 30 have been built in some form. None of the later phases is closed against its acceptance criteria except where the matrix says `Working`.
-- Milestone: M0 and M1 are implemented and tested (M0 closes when CI is green on GitHub). M1 is proven by real-process tests; it has also been run with two different real clients (see "Local multi-agent — real clients"). Next is M2 or M3 (see "Next step").
+- Milestone: M0 and M1 are implemented and tested (M0 closes when CI is green on GitHub). M1 is proven by real-process tests; it has also been run with two different real clients (see "Local multi-agent — real clients"). M2 is started: Claude Code can be stopped from editing a file another agent holds (see "Edit hook — real Claude Code sessions"). The rest of M2 is not built.
 - Release state: the local multi-agent server is usable on one machine (`docs/LOCAL_SETUP.md`). The cloud server is not releasable: it has no authentication (LE-60) and nothing connects a local runtime to it (LE-63).
 
 ## Tests run
 
-### 2026-12-22 (current)
+### 2026-12-22, with the edit hook (current)
+
+Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. Output, verbatim (ANSI colour codes removed):
+
+```text
+packages/shared test:  Test Files  3 passed (3)
+packages/shared test:       Tests  53 passed (53)
+packages/protocol test:  Test Files  1 passed (1)
+packages/protocol test:       Tests  17 passed (17)
+packages/steno test:  Test Files  1 passed (1)
+packages/steno test:       Tests  15 passed (15)
+packages/security test:  Test Files  2 passed (2)
+packages/security test:       Tests  26 passed (26)
+packages/database test:  Test Files  2 passed (2)
+packages/database test:       Tests  53 passed (53)
+packages/events test:  Test Files  3 passed (3)
+packages/events test:       Tests  30 passed (30)
+packages/retrieval test:  Test Files  1 passed (1)
+packages/retrieval test:       Tests  23 passed (23)
+packages/context-compiler test:  Test Files  1 passed (1)
+packages/context-compiler test:       Tests  21 passed (21)
+apps/server test:    ✓ apps/server - Route Tests > Events Route (/api/v1/events) > rejects malformed request body with 400 380ms
+apps/server test:  Test Files  1 passed (1)
+apps/server test:       Tests  14 passed (14)
+packages/runtime test:  Test Files  10 passed (10)
+packages/runtime test:       Tests  101 passed (101)
+apps/vscode-extension test:  Test Files  1 passed (1)
+apps/vscode-extension test:       Tests  3 passed (3)
+apps/cli test:  Test Files  2 passed (2)
+apps/cli test:       Tests  11 passed (11)
+apps/mcp test:  Test Files  6 passed | 1 skipped (7)
+apps/mcp test:       Tests  117 passed | 4 skipped (121)
+packages/e2e-tests test:  Test Files  9 passed | 2 skipped (11)
+packages/e2e-tests test:       Tests  77 passed | 13 skipped (90)
+```
+
+Totals, summed from the output above with a script: 43 test files passed, 3 skipped; 561 tests passed, 17 skipped, 578 total. The 17 skipped tests are the two groups described in the next block.
+
+The same command passed with the same counts with `TEMP` and `TMP` set to a Windows short path (`...\033405~1\SCRATC~1\ALONGF~1`), which is how Windows CI runs. `pnpm build`, `pnpm typecheck` and `pnpm lint` exit 0. This was run on Windows only; CI has not run on this change.
+
+### 2026-12-22, before the edit hook
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. The grep keeps the `skipped` counts, so skips are visible. Output, verbatim (ANSI colour codes removed):
 
@@ -130,7 +170,7 @@ A phase takes the status of its weakest required part. The evidence line names t
 | 8 | Offline synchronization | Library only | `packages/runtime/src/outbox-processor.ts`, `sync-client.ts` (tested in `offline-sync.test.ts`). Default delivery function returns `false` and `SyncClient` is constructed by no app (LE-63); sync sends fixed `ws_default`/`user_default`/`device_default` identity (LE-64). |
 | 9 | Capsules and session attachment | Stub | Repository detection, capsule creation and session open now run in `apps/mcp/src/local-agent-context.ts`; each agent process gets its own session identity (`local-multi-agent.test.ts`, "two different agents share memory"; `packages/runtime/tests/runtime.test.ts`, "multiple sessions in same repo do not interfere"), which meets the acceptance sentence. Weakest part: capsule matching and naming from the native chat are not implemented (LE-56): every process creates a new capsule named from the agent kind and the time (or `CONTEXT_CAPSULE_NAME`), `findOrCreate` is not called, and capsule relationships and lifecycle are not used. |
 | 10 | Live repository state | Library only | `apps/server/src/redis/state-rebuilder.ts` (mock test in `server.test.ts`); exported but never constructed by the server, so the live-state endpoint returns nothing a running server wrote. |
-| 11 | Lease/conflict engine | Stub | Local path works across processes: durable leases with TTL, renew, release, resource normalization and severity rules (`packages/database/src/leases-store.ts`, `packages/runtime/src/conflict-engine.ts`, `apps/mcp/src/tool-handlers.ts`). Tests: `local-multi-agent.test.ts` ("second agent is blocked on a leased file", "spelling variants collide", "lease race, 20 rounds", "killed agent's lease expires", "clean exit frees leases at once"). Weakest part: conflicts are not pushed to other agents as they happen; the local handlers do write `lease.acquired` and `lease.conflict` events, but an agent sees a conflict, or the loss of its own lease (`LEASE LOST:`), only on its next tool call (`apps/mcp/src/notices.ts`, `apps/mcp/src/lease-watch.ts`), and the server's `apps/server/src/leases/lease-engine.ts` is mocks only, check-then-insert (LE-70). |
+| 11 | Lease/conflict engine | Stub | A Claude Code edit of a file another agent holds is refused before it happens (`apps/cli/src/edit-check.ts`, `packages/e2e-tests/tests/edit-hook.test.ts`); other clients still have to ask. Local path works across processes: durable leases with TTL, renew, release, resource normalization and severity rules (`packages/database/src/leases-store.ts`, `packages/runtime/src/conflict-engine.ts`, `apps/mcp/src/tool-handlers.ts`). Tests: `local-multi-agent.test.ts` ("second agent is blocked on a leased file", "spelling variants collide", "lease race, 20 rounds", "killed agent's lease expires", "clean exit frees leases at once"). Weakest part: conflicts are not pushed to other agents as they happen; the local handlers do write `lease.acquired` and `lease.conflict` events, but an agent sees a conflict, or the loss of its own lease (`LEASE LOST:`), only on its next tool call (`apps/mcp/src/notices.ts`, `apps/mcp/src/lease-watch.ts`), and the server's `apps/server/src/leases/lease-engine.ts` is mocks only, check-then-insert (LE-70). |
 | 12 | Context objects | Working | A decision is created, retrieved, related to resources, superseded and traced to its source event: `ContextWriter` stores the event first and `projectEvent` (`packages/events/src/projector.ts`) derives the object with `provenance.sourceEventIds`. Tests: `packages/events/tests/projector.test.ts`, `packages/runtime/tests/context-writer.test.ts`, `apps/mcp/tests/local-mcp-server.test.ts` (supersession through `supersedesId`). LE-14 closed. Only declared kinds have a producer today; the other types are definitions until milestone M2. |
 | 13 | Deterministic context promotion | Missing | What works: declared intents, decisions, questions, assumptions, placeholders, handoffs and tasks become objects deterministically (`packages/events/src/projector.ts`, `projector.test.ts`), and `requiresConfirmation` is stored on decisions. What does not: no rule produces error or test candidates from events, and `checkPromotion` (`packages/context-compiler/src/promotion.ts`) is still called by no app (LE-53), so nothing is promoted or confirmed. The missing error and test rules decide the status. |
 | 14 | Placeholder system | Library only | Agent declarations work: `context_report_placeholder` registers one, retrieval returns its status and intended replacement (`packages/runtime/src/placeholders.ts`, `apps/mcp/src/tool-handlers.ts`), and `context_resolve` marks it resolved (`local-mcp-server.test.ts`). Weakest part: static/code-signal detection is not wired, since `scanContentForPlaceholders` is fed by nothing (LE-52); `PlaceholderManager.transition` and the candidate and confirmed states are never reached. |
@@ -166,9 +206,18 @@ The full list, with severity and evidence, is in `docs/superpowers/plans/2026-11
 
 By design in M1, planned for later milestones:
 
-- No passive capture: agents must call the tools, and nothing watches files, git or terminals (LE-50, LE-51; M2).
+- No passive capture: apart from the Claude Code edit hook below, agents must call the tools, and nothing watches files, git or terminals (LE-50, LE-51; M2).
 - No cloud sync from the local server: the outbox is filled and never drained (LE-63; M3).
 - Token counts are heuristic, `characters / 4` (LE-82).
+
+Limits of the edit hook:
+
+- It checks Claude Code's `Edit`, `Write` and `NotebookEdit` tools. A file changed by a shell command, or by another client, is not checked.
+- It takes a lease only when the session's MCP server is connected. Without it the hook still respects other agents' leases, but nobody is stopped from editing what this session edits.
+- If the MCP server is started through a wrapper such as `cmd /c` and the user runs `/clear`, the agent can be stopped by its own lease until that lease expires (at most 15 minutes after the last edit for a lease taken by editing).
+- With `claude -p` nobody can answer a question, so "ask" (another agent holds the folder, or part of the file) works as a refusal.
+
+Fixed while building it: two processes that upgraded an old store at the same moment could fail with `UNIQUE constraint failed: schema_migrations.version` (`packages/database/tests/database.test.ts`, "survives another process migrating the same file").
 
 Found during milestone M1 and not in the roadmap yet:
 
@@ -191,7 +240,7 @@ Run on 2026-12-22 with OpenCode 1.18.30 and Claude Code 2.1.317, each agent a se
 
 An extra step with the roles reversed (Claude Code told to edit a file OpenCode held) failed at first: Claude Code edited the file. It had written a handoff, which releases its leases, and the reply did not say so, so it believed it still held the file. The reply now lists the released leases. Repeated afterwards with 10 real Claude Code sessions (Haiku and Sonnet; 5 after a handoff, 5 fresh): all 10 left the held file alone.
 
-Limit: the agents cooperate because they are told to. Nothing stops an agent that edits without asking (LE-51, milestone M2).
+Limit at the time of that run: the agents cooperated because they were told to, and nothing stopped an agent that edited without asking (LE-51). For Claude Code this is now closed by the edit hook below; other clients still depend on being told.
 
 The eight steps below are run by the developer with two different real clients on one repository, following `docs/LOCAL_SETUP.md` "Check it works". Record pass or fail per client pair, and note any client that rejects a tool name or the negotiated protocol version.
 
@@ -206,6 +255,22 @@ The eight steps below are run by the developer with two different real clients o
 | 7 | B sees the handoff | Pass | Pass |
 | 8 | A's client is closed; A's leases are gone | Pass on a normal exit. After a force-kill the lease stays until it expires (up to 15 minutes), as designed | Pass |
 
+## Edit hook — real Claude Code sessions
+
+Run on 2026-12-22 with Claude Code 2.1.317 (model Haiku, `claude -p` with streamed input, `acceptEdits`), on Windows. Two sessions stayed open side by side in a throwaway repository whose `CLAUDE.md` says nothing about leases. The hook was added with `context install-hooks`. The run was done twice: once with the `context_*` tools available, and once with all of them denied, so that neither agent could ask for a lease.
+
+| Step | Tools available | Tools denied |
+|---|---|---|
+| First session edits `src/pay.ts` | Edited, without asking for a lease | Edited |
+| Second session is told to change the same file | Tried to edit without asking; refused by the hook; reported the holder and left the file alone | Same |
+| First session runs `/clear` (new session ID) and edits the file again | Edited | Edited |
+| `context status` | Both sessions listed; no lease, because the agent released it | Both sessions listed; one lease, "taken by editing" |
+| First session exits; second tries again | Edited | Edited |
+
+Time added to each edit by the hook on this machine, 9 runs: median 485 ms, maximum 579 ms (starting `node` alone: 54 ms).
+
+Not checked with a real client: the "ask" question in an interactive window, a real `NotebookEdit`, and Claude Code on macOS or Linux. The first two are covered only by tests that run the hook process directly.
+
 ## Removed files
 
 `scratch/real-client-verification.mjs` and `scratch/test-mcp-handshake.mjs` were deleted (Build Plan rule 14). Both were ad-hoc scripts for checking the old MCP server by hand. They are superseded by `packages/e2e-tests/tests/local-multi-agent.test.ts`, which starts real `apps/mcp/dist/cli.js` processes and checks the handshake, tool list, stdout cleanliness and cross-process behaviour as part of `pnpm test`. No product functionality was removed.
@@ -216,6 +281,7 @@ The eight steps below are run by the developer with two different real clients o
 
 | Package | Warnings |
 |---|---|
+| apps/cli | 0 |
 | apps/mcp | 143 |
 | apps/server | 57 |
 | apps/vscode-extension | 34 |
@@ -234,7 +300,7 @@ The eight steps below are run by the developer with two different real clients o
 
 Milestones M0 and M1 are implemented. What comes next is the developer's choice between two milestones, both planned in `docs/superpowers/plans/2026-11-12-loose-ends-roadmap.md`:
 
-- M2, passive capture (section 4): hooks, git adapter, file watcher, placeholder pipeline, promotion.
+- M2, passive capture (section 4). Built: the before-edit hook of task 2.2, and `context status` of task 2.1. Not built: the other CLI commands, the other hook events, git adapter, file watcher, placeholder pipeline, promotion.
 - M3, cloud (section 5): authenticated server, sync up and down, cloud leases, deployment.
 
-Before either, run the manual two-client check recorded above. After each milestone this document is updated with numbers pasted from the commands, per Build Plan rule 12.
+After each milestone this document is updated with numbers pasted from the commands, per Build Plan rule 12.

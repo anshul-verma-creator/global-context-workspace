@@ -36,6 +36,16 @@ describe('ContextWriter', () => {
     fs.rmSync(tmpDir, { recursive: true });
   });
 
+  it('numbers events per session even when two processes write for it', () => {
+    const capsule = runtime.capsules.create({ repositoryId: repo.repositoryId, name: 'second writer' });
+    const other = new ContextWriter(runtime, repo, identity, capsule.id);
+    const sequences = [writer, other, writer].map((w) => {
+      const r = w.write('decision.declared', { kind: 'decision.declared', description: 'x' });
+      return r.ok ? r.event.clientSequence : undefined;
+    });
+    expect(sequences).toEqual([1, 2, 3]);
+  });
+
   it('stores one event and one object, linked', () => {
     const r = writer.write('decision.declared', { kind: 'decision.declared', description: 'use queue retry' });
     expect(r.ok).toBe(true);

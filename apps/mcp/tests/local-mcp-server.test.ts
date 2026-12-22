@@ -311,6 +311,20 @@ describe('lost leases', () => {
     expect((await call(a, 'context_search', { query: 'x' })).notices ?? '').not.toContain('LEASE LOST');
   });
 
+  it('says nothing about a lapsed claim an edit hook took: the next edit takes it again', () => {
+    const ctx = openLocalAgentContext({ cwd: repo, env: { CONTEXT_HOME: home, CONTEXT_USER: 'solo' } });
+    try {
+      const { sessionId, agentId, label: holderLabel } = ctx.identity;
+      const claim = { repositoryId: ctx.repo.repositoryId, sessionId, agentId, holderLabel, ttlMs: 10_000, now: 1_000 };
+      ctx.runtime.leases.acquire({ ...claim, resource: 'a.ts', source: 'hook' }, () => []);
+      ctx.leaseWatch.refresh(1_000);
+      ctx.leaseWatch.check(20_000);
+      expect(ctx.leaseWatch.drain()).toEqual([]);
+    } finally {
+      ctx.close();
+    }
+  });
+
   it('reports a lapsed lease nobody took, without a holder (the idle call finds it expired before touching it)', async () => {
     await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts', ttlMs: 10_000 });
     clock.advance(10_001);
@@ -632,6 +646,21 @@ describe('shutdown and crash behaviour', () => {
 });
 
 describe('startup', () => {
+  it.each([
+    ['claude-code', 'native-1'],
+    ['opencode', undefined],
+  ])('records which client process and session %s belongs to', (clientName, expected) => {
+    const env = { CONTEXT_HOME: home, CONTEXT_USER: 'solo', CLAUDE_CODE_SESSION_ID: 'native-1' };
+    const ctx = openLocalAgentContext({ cwd: repo, env, clientName });
+    try {
+      const session = ctx.runtime.rawSessions.requireById(ctx.identity.sessionId);
+      expect(session.hostPid).toBe(process.ppid);
+      expect(session.nativeSessionId).toBe(expected);
+    } finally {
+      ctx.close();
+    }
+  });
+
   it('writes repo.meta beside the database', () => {
     const metas: string[] = [];
     const walk = (dir: string): void => {

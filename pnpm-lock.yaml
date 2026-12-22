@@ -30,6 +30,25 @@ importers:
         specifier: ^2.0.0
         version: 2.1.9(@types/node@26.6.2)
 
+  apps/cli:
+    dependencies:
+      '@context-workspace/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@context-workspace/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      '@types/node':
+        specifier: ^20.0.0
+        version: 20.19.43
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+      vitest:
+        specifier: ^2.0.0
+        version: 2.1.9(@types/node@20.19.43)
+
   apps/mcp:
     dependencies:
       '@context-workspace/context-compiler':
@@ -208,6 +227,9 @@ importers:
 
   packages/e2e-tests:
     dependencies:
+      '@context-workspace/cli':
+        specifier: workspace:*
+        version: link:../../apps/cli
       '@context-workspace/context-compiler':
         specifier: workspace:*
         version: link:../context-compiler

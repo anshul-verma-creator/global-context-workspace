@@ -106,3 +106,40 @@ describe('LeasesStore', () => {
     expect(wins).toBe(50);
   });
 });
+
+describe('LeasesStore, who took the lease', () => {
+  const none = (): LocalLease[] => [];
+
+  it('a lease is the agent\'s unless a hook took it', () => {
+    const s = new LeasesStore(open().db);
+    s.acquire(req({ resource: 'a.ts' }), none);
+    s.acquire(req({ resource: 'b.ts', source: 'hook' }), none);
+    expect(s.listActive('r1', 2_000).map((l) => l.source)).toEqual(['agent', 'hook']);
+  });
+
+  it('a hook renewing an agent lease neither shortens nor takes it over', () => {
+    const s = new LeasesStore(open().db);
+    s.acquire(req({ ttlMs: 3_600_000 }), none);
+    const out = s.acquire(req({ ttlMs: 900_000, now: 10_000, source: 'hook' }), none);
+    expect(out).toMatchObject({
+      granted: true,
+      renewed: true,
+      lease: { source: 'agent', ttlMs: 3_600_000, expiresAt: 3_610_000 },
+    });
+  });
+
+  it('an agent asking for a file its hook claimed gets an ordinary lease', () => {
+    const s = new LeasesStore(open().db);
+    s.acquire(req({ ttlMs: 900_000, source: 'hook' }), none);
+    const out = s.acquire(req({ ttlMs: 60_000, now: 10_000 }), none);
+    expect(out).toMatchObject({ granted: true, lease: { source: 'agent', ttlMs: 60_000, expiresAt: 70_000 } });
+  });
+
+  it('touchSession leaves hook claims to run out', () => {
+    const s = new LeasesStore(open().db);
+    s.acquire(req({ resource: 'a.ts' }), none);
+    s.acquire(req({ resource: 'b.ts', source: 'hook' }), none);
+    expect(s.touchSession('r1', 's1', 31_000)).toBe(1);
+    expect(s.listActive('r1', 61_000).map((l) => l.resource)).toEqual(['a.ts']);
+  });
+});

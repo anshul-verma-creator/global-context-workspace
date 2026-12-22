@@ -4,7 +4,7 @@
 
 A local MCP server that lets different AI coding agents on one machine (for example Claude Code and Cursor) share memory about one repository and avoid editing the same file at once. Each agent starts its own `node apps/mcp/dist/cli.js` process over stdio. All processes read and write one SQLite database kept outside your repository. The server offers eleven tools: `context_search`, `context_get`, `context_current`, `context_handoff`, `context_report_decision`, `context_report_intent`, `context_report_placeholder`, `context_report_question`, `context_conflicts`, `context_lease` and `context_resolve`.
 
-Agents call the tools themselves; nothing captures their work passively yet (roadmap LE-50, LE-51). Paste the block from `docs/AGENT_INSTRUCTIONS.md` into your repository so they do.
+Agents call the tools themselves; nothing captures their work passively yet (roadmap LE-50, LE-51). Claude Code can also be stopped from editing a file another agent holds, without calling any tool: see "Stop conflicting edits" below. For everything else, paste the block from `docs/AGENT_INSTRUCTIONS.md` into your repository so they do.
 
 Nothing leaves your machine. This server does not talk to the cloud server.
 
@@ -59,6 +59,34 @@ Or put this in `.mcp.json` at the repository root (Claude Code asks you to appro
 ```
 
 Documentation used: https://code.claude.com/docs/en/mcp (checked 2026-11-28).
+
+#### Stop conflicting edits
+
+The MCP server alone relies on Claude Code asking before it edits. To have every edit checked, run this once inside the repository you want to share:
+
+```sh
+node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js install-hooks
+```
+
+It adds one hook to `.claude/settings.json` and keeps everything else in that file. The entry holds a path on your machine, so if you commit that file, add `--local` to write to `.claude/settings.local.json` instead. Run the command again if you move this checkout. Start a new Claude Code session afterwards. To remove the hook, delete the entry whose `args` end in `"hook", "pre-tool-use"`.
+
+From then on, before each `Edit`, `Write` or `NotebookEdit`:
+
+- Another agent holds the file: the edit is refused, and Claude is told who holds it and until when.
+- Another agent holds the folder, or one function in the file: you are asked. With `claude -p` nobody can answer, so the edit is refused.
+- Otherwise your normal permission settings apply, and this session holds the file until 15 minutes after its last edit of it, or until the session ends.
+
+The hook needs the MCP server above: it is how a session is recognised. If the hook cannot do its job, the edit goes ahead and you see a message that it was not checked. Each edit takes about half a second longer. Files changed by shell commands are not checked.
+
+If you set `CONTEXT_HOME`, `CONTEXT_DB_PATH` or `CONTEXT_REPOSITORY_ID` for the MCP server, the hook needs the same values, and it does not see the server's own `env` block. Set them where both see them: in your shell, or under `env` in Claude Code's `settings.json`.
+
+See who holds what at any time, from inside the repository:
+
+```sh
+node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js status
+```
+
+Documentation used: https://code.claude.com/docs/en/hooks (checked 2026-12-22).
 
 ### Cursor
 
@@ -178,9 +206,12 @@ Run this yourself with two different clients open on the same repository. Call t
 
 Note any client that rejects a tool name or the protocol version in step 1. Record the results in `docs/BUILD_STATUS.md` under "Local multi-agent — real clients".
 
+To check the edit hook, open two Claude Code sessions in the repository. Ask the first to change a file, then ask the second to change the same file: the second is refused and names the first. `status` shows the lease as "taken by editing".
+
 ## Troubleshooting
 
 - **The client shows no tools or a startup error.** Run `node /ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js` in a terminal inside the repository. It should sit silent, waiting for input. Anything it logs goes to stderr; stdout carries only protocol messages. If the file is missing, run `pnpm build` again.
 - **A `.context/` folder from an older version.** It is no longer used. If `.context/context.db` exists in the repository the server prints a note to stderr that it is ignoring it. Nothing is migrated; delete the folder when you no longer need it.
 - **Two agents do not see each other.** Almost always one of two causes. Different `CONTEXT_HOME` values: compare what each client's MCP configuration sets, because an unset value means `~/.context-runtime`. Or different repositories: the agents resolved different identities, for example one has a `CONTEXT_REPOSITORY_ID` or a `.context-workspace.json` and the other does not, or the two checkouts have different remotes. Set the same `CONTEXT_REPOSITORY_ID` for both, or commit one `.context-workspace.json`.
 - **Leases of a crashed agent stay for a while.** A clean exit releases them at once. If a client is killed outright, its leases expire on their own time limit (15 minutes unless the agent asked for a different `ttlMs`).
+- **An edit is not refused although another agent holds the file.** Run `status` in the repository. If the lease is not listed, the server and the hook use different stores: compare the `Store:` line with the server's `CONTEXT_HOME`. If it is listed, check that the hook is in `.claude/settings.json` and that the session was started after it was added.

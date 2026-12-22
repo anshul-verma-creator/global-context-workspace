@@ -30,6 +30,8 @@ export interface SessionOpenParams {
   agentId?: string;
   /** Native IDE/agent session ID for reverse-lookup */
   nativeSessionId?: string;
+  /** Process id of the client that started this process */
+  hostPid?: number;
   /** Re-use an existing session ID instead of creating a new one */
   existingSessionId?: string;
 }
@@ -140,6 +142,7 @@ export class SessionManager {
       deviceId: params.deviceId,
       ...(params.agentId !== undefined ? { agentId: params.agentId } : {}),
       ...(params.nativeSessionId !== undefined ? { nativeSessionId: params.nativeSessionId } : {}),
+      ...(params.hostPid !== undefined ? { hostPid: params.hostPid } : {}),
     });
 
     const rts: RuntimeSession = {

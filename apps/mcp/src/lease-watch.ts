@@ -11,6 +11,7 @@ interface HeldLease {
 /**
  * Remembers which leases this session held when its previous tool call ended,
  * so a lease that lapsed while the agent was idle is reported on its next call.
+ * Leases an edit hook took are left out: the agent never asked for them, and its next edit takes them again.
  */
 export class LeaseWatch {
   private held = new Map<string, HeldLease>();
@@ -39,7 +40,7 @@ export class LeaseWatch {
     this.held = new Map(
       this.runtime.leases
         .listActive(this.repositoryId, now)
-        .filter((lease) => lease.sessionId === this.sessionId)
+        .filter((lease) => lease.sessionId === this.sessionId && lease.source === 'agent')
         .map((lease) => [lease.id, { resource: lease.resource, expiresAt: lease.expiresAt }]),
     );
   }

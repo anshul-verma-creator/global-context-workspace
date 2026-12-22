@@ -20,7 +20,6 @@ export type WriteResult =
  */
 export class ContextWriter {
   private readonly workspaceId: string;
-  private sequence = 0;
 
   constructor(
     private readonly runtime: ContextRuntime,
@@ -32,8 +31,18 @@ export class ContextWriter {
   }
 
   write(type: EventType, payload: EventPayload): WriteResult {
-    this.sequence += 1;
-    const event: ContextEvent = {
+    // Another process may write for the same session (an edit hook), so the number comes from the
+    // store, read under the write lock.
+    return this.runtime.db.db
+      .transaction((): WriteResult => {
+        const sequence = this.runtime.rawSessions.getCurrentSequence(this.identity.sessionId) + 1;
+        return this.store(this.buildEvent(type, payload, sequence));
+      })
+      .immediate();
+  }
+
+  private buildEvent(type: EventType, payload: EventPayload, clientSequence: number): ContextEvent {
+    return {
       eventId: generateId(),
       protocolVersion: PROTOCOL_VERSION,
       workspaceId: this.workspaceId,
@@ -43,33 +52,33 @@ export class ContextWriter {
       userId: this.identity.userId,
       deviceId: this.identity.deviceId,
       agentId: this.identity.agentId,
-      clientSequence: this.sequence,
+      clientSequence,
       timestamp: nowMs(),
       type,
       visibility: 'repository',
       source: 'mcp',
       payload,
     };
+  }
 
-    return this.runtime.db.transaction((): WriteResult => {
-      const result = this.runtime.eventLoop.processEvent(event);
-      if (result.action === 'block') {
-        return { ok: false, reason: 'blocked', detail: result.reason ?? 'blocked by secret filter' };
-      }
-      if (!result.stored) {
-        throw new StorageError(
-          `Event ${event.eventId} was not stored (${result.action}${result.reason !== undefined ? `: ${result.reason}` : ''})`,
-        );
-      }
+  private store(event: ContextEvent): WriteResult {
+    const result = this.runtime.eventLoop.processEvent(event);
+    if (result.action === 'block') {
+      return { ok: false, reason: 'blocked', detail: result.reason ?? 'blocked by secret filter' };
+    }
+    if (!result.stored) {
+      throw new StorageError(
+        `Event ${event.eventId} was not stored (${result.action}${result.reason !== undefined ? `: ${result.reason}` : ''})`,
+      );
+    }
 
-      const stored = this.runtime.events.getById(event.eventId);
-      if (stored === undefined) {
-        throw new StorageError(`Event ${event.eventId} missing after insert`);
-      }
-      const storedEvent = storedEventToContextEvent(stored);
-      const objects = this.apply(projectEvent(storedEvent, { label: this.identity.label }), storedEvent);
-      return { ok: true, event: storedEvent, objects, redacted: result.action === 'redact' };
-    });
+    const stored = this.runtime.events.getById(event.eventId);
+    if (stored === undefined) {
+      throw new StorageError(`Event ${event.eventId} missing after insert`);
+    }
+    const storedEvent = storedEventToContextEvent(stored);
+    const objects = this.apply(projectEvent(storedEvent, { label: this.identity.label }), storedEvent);
+    return { ok: true, event: storedEvent, objects, redacted: result.action === 'redact' };
   }
 
   private apply(projection: Projection, event: ContextEvent): ContextObject[] {

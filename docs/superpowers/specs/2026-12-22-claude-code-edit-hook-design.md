@@ -94,7 +94,7 @@ No new third-party dependencies. `apps/cli` starts with a lint ceiling of 0; exi
 
 Adds one `PreToolUse` entry that runs `node <absolute path>/apps/cli/dist/cli.js hook pre-tool-use`, without a shell. Every other setting and hook is kept. Running it again changes nothing, or updates the path if the checkout moved. If the file is not valid JSON, the command stops and leaves it alone.
 
-The path is specific to one machine, and `.claude/settings.json` is normally committed. `--local` writes to `.claude/settings.local.json` instead.
+The path is specific to one machine, and `.claude/settings.json` is normally committed. `--local` writes to `.claude/settings.local.json` instead. `--user` writes to the developer's own settings, so that every folder is covered; it refuses to run from a linked worktree.
 
 ## `context status`
 

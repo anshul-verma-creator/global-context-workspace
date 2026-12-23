@@ -11,8 +11,10 @@ process.env['LOG_LEVEL'] ??= 'error';
 const USAGE = `Usage: context <command>
 
   status                     agents, leases and intents in this repository
-  install-hooks [--local]    make Claude Code check every edit in this repository;
-                             --local writes .claude/settings.local.json, which is not shared
+  install-hooks [--local | --user]
+                             make Claude Code check every edit in this repository;
+                             --local writes .claude/settings.local.json, which is not shared;
+                             --user covers every folder you use Claude Code in
   hook pre-tool-use          check an edit; run by Claude Code, which passes JSON on stdin
 `;
 
@@ -40,14 +42,19 @@ async function status(): Promise<void> {
 }
 
 async function install(options: string[]): Promise<void> {
+  const { homedir } = await import('node:os');
   const { fileURLToPath } = await import('node:url');
   const { resolveRepoIdentity } = await import('@context-workspace/runtime');
-  const { installHooks } = await import('./install-hooks.js');
-  const { file, outcome } = installHooks({
-    rootPath: resolveRepoIdentity(process.cwd(), process.env).rootPath,
-    cliPath: fileURLToPath(import.meta.url).replace(/\\/g, '/'),
-    local: options.includes('--local'),
+  const { hookSettingsFile, installHooks } = await import('./install-hooks.js');
+  const cliPath = fileURLToPath(import.meta.url).replace(/\\/g, '/');
+  const target = hookSettingsFile({
+    options,
+    cliPath,
+    env: process.env,
+    home: homedir(),
+    repoRoot: () => resolveRepoIdentity(process.cwd(), process.env).rootPath,
   });
+  const { file, outcome } = installHooks({ file: target, cliPath });
   process.stdout.write(`Edit hook ${outcome}: ${file}\n`);
 }
 

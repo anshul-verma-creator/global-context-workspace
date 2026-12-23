@@ -54,6 +54,8 @@ Totals, summed from the output above with a script: 43 test files passed, 3 skip
 
 The same command passed with the same counts with `TEMP` and `TMP` set to a Windows short path (`...\033405~1\SCRATC~1\ALONGF~1`), which is how Windows CI runs. `pnpm build`, `pnpm typecheck` and `pnpm lint` exit 0. This was run on Windows only; CI has not run on this change.
 
+Later the same day, with `install-hooks --user`: 7 more tests in `apps/cli` (18), every other count unchanged, so 568 passed, 17 skipped. `pnpm typecheck` and `pnpm lint` exit 0. Windows only, normal `TEMP`.
+
 ### 2026-12-22, before the edit hook
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. The grep keeps the `skipped` counts, so skips are visible. Output, verbatim (ANSI colour codes removed):
@@ -266,6 +268,14 @@ Run on 2026-12-22 with Claude Code 2.1.317 (model Haiku, `claude -p` with stream
 | First session runs `/clear` (new session ID) and edits the file again | Edited | Edited |
 | `context status` | Both sessions listed; no lease, because the agent released it | Both sessions listed; one lease, "taken by editing" |
 | First session exits; second tries again | Edited | Edited |
+
+With the hook and the MCP server only in the developer's own settings (`install-hooks --user`, `claude mcp add --scope user`), and nothing set up in the project:
+
+| Case | Result |
+|---|---|
+| Repository and a linked worktree of it, one `claude -p` session in each | Second session refused, and it left its copy alone |
+| Claude desktop app session in a worktree (Claude Code 2.1.354), file held by a `claude -p` session | Refused, in a session that was already open when the hook was added |
+| Folder outside git, server and hook run directly, not through Claude Code | Held file denied, another file not |
 
 Time added to each edit by the hook on this machine, 9 runs: median 485 ms, maximum 579 ms (starting `node` alone: 54 ms).
 

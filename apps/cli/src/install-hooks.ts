@@ -42,9 +42,37 @@ function readSettings(file: string): Json {
   return parsed;
 }
 
-/** Adds the before-edit hook to a repository's Claude Code settings. Throws rather than guess at a file it cannot read. */
-export function installHooks(input: { rootPath: string; cliPath: string; local: boolean }): InstallResult {
-  const file = path.join(input.rootPath, '.claude', input.local ? 'settings.local.json' : 'settings.json');
+/** In a linked worktree `.git` is a file that points to the main checkout, not a folder. */
+function isInLinkedWorktree(cliPath: string): boolean {
+  const checkout = path.resolve(path.dirname(cliPath), '..', '..', '..');
+  return fs.statSync(path.join(checkout, '.git'), { throwIfNoEntry: false })?.isFile() ?? false;
+}
+
+/** The Claude Code settings file that `install-hooks` with these options writes to. */
+export function hookSettingsFile(input: {
+  options: string[];
+  cliPath: string;
+  env: NodeJS.ProcessEnv;
+  home: string;
+  repoRoot: () => string;
+}): string {
+  const [option, ...rest] = input.options;
+  if (rest.length > 0 || (option !== undefined && option !== '--local' && option !== '--user')) {
+    throw new Error('install-hooks takes nothing, --local or --user');
+  }
+  if (option !== '--user') {
+    return path.join(input.repoRoot(), '.claude', option === '--local' ? 'settings.local.json' : 'settings.json');
+  }
+  // Every project would run this copy, and Claude Code lets an edit through when a hook's script is gone.
+  if (isInLinkedWorktree(input.cliPath)) {
+    throw new Error(`${input.cliPath} is in a git worktree, which may be removed; run --user from the main checkout`);
+  }
+  return path.join(input.env['CLAUDE_CONFIG_DIR'] ?? path.join(input.home, '.claude'), 'settings.json');
+}
+
+/** Adds the before-edit hook to a Claude Code settings file. Throws rather than guess at a file it cannot read. */
+export function installHooks(input: { file: string; cliPath: string }): InstallResult {
+  const { file } = input;
   const settings = readSettings(file);
   const hooks = settings['hooks'] ?? {};
   const before = isRecord(hooks) ? (hooks['PreToolUse'] ?? []) : undefined;

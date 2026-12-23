@@ -11,6 +11,7 @@ process.env['LOG_LEVEL'] ??= 'error';
 const USAGE = `Usage: context <command>
 
   status                     agents, leases and intents in this repository
+  live [--port <number>]     show the project and what each agent works on, live, in a browser
   install-hooks [--local | --user]
                              make Claude Code check every edit in this repository, and give
                              every new session its shared context;
@@ -50,6 +51,17 @@ async function status(): Promise<void> {
   process.stdout.write(statusText({ cwd: process.cwd(), env: process.env, now: Date.now() }));
 }
 
+async function live(options: string[]): Promise<void> {
+  const { LIVE_PORT, startLiveServer } = await import('./live/server.js');
+  const [option, value, ...rest] = options;
+  const port = option === undefined ? LIVE_PORT : Number(value);
+  if ((option !== undefined && option !== '--port') || rest.length > 0 || !Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error('live takes nothing, or --port and a number');
+  }
+  const { url } = await startLiveServer({ cwd: process.cwd(), env: process.env, port });
+  process.stdout.write(`Live view: ${url}\nPress Ctrl+C to stop.\n`);
+}
+
 async function install(options: string[]): Promise<void> {
   const { homedir } = await import('node:os');
   const { fileURLToPath } = await import('node:url');
@@ -74,6 +86,9 @@ async function main(args: string[]): Promise<void> {
       return;
     case 'status':
       await status();
+      return;
+    case 'live':
+      await live(args.slice(1));
       return;
     case 'install-hooks':
       await install(args.slice(1));

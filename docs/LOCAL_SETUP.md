@@ -99,6 +99,23 @@ node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js status
 
 Documentation used: https://code.claude.com/docs/en/hooks (checked 2026-12-23).
 
+### Watch it live
+
+To see the project and what every agent is working on, run this inside the repository and open the address it prints:
+
+```sh
+node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js live
+```
+
+- Each coloured block is a folder, each dot a file, and each gold line an import. A folder stands left of the folders it imports from.
+- A folder glows in the colour of the agent that holds a file in it, with a line from the agent to the file. A dashed outline is a plan (`context_report_intent`). Red means two agents claim the same thing.
+- The table below says the same in words, and the list beside it shows what changed since you opened the page.
+- Point at a file or folder to see its connections.
+
+It updates every second. It shows what the shared store knows: files that Claude Code edits with the hooks above, and files or plans that any agent reported through the tools. Imports are read from JavaScript, TypeScript, Vue, Svelte and Python files; other files appear without connections.
+
+The page only reads, and is served to this computer only. Stop it with Ctrl+C. It uses port 4620, or the next free one; `--port` picks another.
+
 ### Cursor
 
 Put this in `.cursor/mcp.json` in the repository, or in `~/.cursor/mcp.json` to use it in every project:

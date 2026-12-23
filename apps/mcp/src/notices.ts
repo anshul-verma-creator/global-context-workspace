@@ -1,6 +1,7 @@
 import type { ConflictEngine, ContextRuntime } from '@context-workspace/runtime';
 import type { AgentIdentity, RepoIdentity } from '@context-workspace/runtime';
 import type { ContextObject, ContextObjectType } from '@context-workspace/protocol';
+import { oneLine } from '@context-workspace/shared';
 
 const MAX_LINES = 6;
 const MAX_LINE_LENGTH = 160;
@@ -18,11 +19,6 @@ export function claimedResources(
 ): string[] {
   const mine = conflicts.claims(repositoryId, now).filter((claim) => claim.sessionId === sessionId);
   return [...new Set(mine.map((claim) => claim.resource))];
-}
-
-function clip(text: string, max: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.slice(0, max);
 }
 
 function objectText(obj: ContextObject): string {
@@ -70,7 +66,7 @@ export class NoticeBoard {
       const key = `${conflict.claim.id}|${conflict.myResource}`;
       if (this.reportedConflicts.has(key)) continue;
       lines.push({
-        text: clip(`CONFLICT ${conflict.severity}: ${conflict.message}`, MAX_LINE_LENGTH),
+        text: oneLine(`CONFLICT ${conflict.severity}: ${conflict.message}`, MAX_LINE_LENGTH),
         commit: () => this.reportedConflicts.add(key),
       });
     }
@@ -88,9 +84,9 @@ export class NoticeBoard {
       if (obj.provenance.sessionId === this.identity.sessionId) continue;
       if (this.reportedObjects.has(obj.id)) continue;
       const label = obj.provenance.description ?? 'unknown agent';
-      const text = `NEW ${obj.type} [${obj.id.slice(0, 8)}] by ${label}: ${clip(objectText(obj), MAX_TEXT_LENGTH)}`;
+      const text = `NEW ${obj.type} [${obj.id.slice(0, 8)}] by ${label}: ${oneLine(objectText(obj), MAX_TEXT_LENGTH)}`;
       lines.push({
-        text: clip(text, MAX_LINE_LENGTH),
+        text: oneLine(text, MAX_LINE_LENGTH),
         commit: () => this.reportedObjects.add(obj.id),
       });
     }

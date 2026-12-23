@@ -40,6 +40,9 @@ export interface RetrievalQuery {
   /** Status filter */
   statuses?: ContextObjectStatus[];
 
+  /** Objects whose validUntil has passed at this time are left out. Default: the current time */
+  now?: number;
+
   /** Maximum number of candidates to retrieve before scoring */
   candidateLimit?: number;
 

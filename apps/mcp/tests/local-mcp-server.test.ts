@@ -411,6 +411,14 @@ describe('context_current', () => {
     expect(t).toContain('by: alice-agent (alice)');
   });
 
+  it('no longer shows an intent whose two hours are over', async () => {
+    await call(a, 'context_report_intent', { intent: 'queue retry', targetResources: ['src/payment/retry.ts'] });
+    clock.advance(3_600_000);
+    expect((await call(b, 'context_current', {})).text).toContain('queue retry');
+    clock.advance(2 * 3_600_000);
+    expect((await call(b, 'context_current', {})).text).not.toContain('queue retry');
+  });
+
   it('tokenBudget is honoured end to end (regression S1.20)', async () => {
     for (let i = 0; i < 12; i++) {
       await call(a, 'context_report_decision', {

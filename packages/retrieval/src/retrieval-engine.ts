@@ -1,7 +1,8 @@
 import type { ContextObject, ContextObjectType } from '@context-workspace/protocol';
+import { hasRunOut } from '@context-workspace/database';
 import type { ContextObjectsStore } from '@context-workspace/database';
 import type { RelationsStore } from '@context-workspace/database';
-import { createLogger, resourceKey } from '@context-workspace/shared';
+import { createLogger, nowMs, resourceKey } from '@context-workspace/shared';
 import type {
   RetrievalQuery,
   RetrievalCandidate,
@@ -73,6 +74,7 @@ export class RetrievalEngine {
   async retrieve(query: RetrievalQuery): Promise<RetrievalResult> {
     const telemetry = new RetrievalTelemetryCollector(query);
     const startTime = Date.now();
+    const now = query.now ?? nowMs();
 
     // --- Stage 1: Scope filter + type filter ---
     const types = this._resolveTypeFilter(query);
@@ -81,6 +83,7 @@ export class RetrievalEngine {
       ...(query.capsuleId !== undefined ? { capsuleId: query.capsuleId } : {}),
       ...(types !== undefined ? { types } : {}),
       statuses: query.statuses ?? ['active', 'confirmed', 'candidate'],
+      notRunOutAt: now,
       limit: query.candidateLimit ?? 200,
     });
 
@@ -97,6 +100,7 @@ export class RetrievalEngine {
           ...(query.capsuleId !== undefined ? { capsuleId: query.capsuleId } : {}),
           ...(types !== undefined ? { types } : {}),
           statuses: query.statuses ?? ['active', 'confirmed', 'candidate'],
+          notRunOutAt: now,
           limit: 50,
         });
         for (const obj of resourceObjs) {
@@ -127,7 +131,7 @@ export class RetrievalEngine {
     const graphObjects: ContextObject[] = [];
     for (const id of graphAdditions) {
       const obj = this.objStore.getById(id);
-      if (obj !== undefined) graphObjects.push(obj);
+      if (obj !== undefined && !hasRunOut(obj, now)) graphObjects.push(obj);
     }
 
     // --- Stage 4: BM25/FTS search ---
@@ -135,7 +139,7 @@ export class RetrievalEngine {
     if (query.task !== undefined && query.task.trim().length > 0) {
       const ftsObjects = this.objStore.searchFts(query.repositoryId, query.task, 30);
       for (const obj of ftsObjects) {
-        if (!graphExpanded.has(obj.id)) {
+        if (!graphExpanded.has(obj.id) && !hasRunOut(obj, now)) {
           ftsResults.push(obj);
         }
       }

@@ -9,6 +9,7 @@ import {
   AuthorizationError,
   RepositoryIsolationError,
 } from '../src/errors.js';
+import { oneLine } from '../src/text.js';
 import { optionalEnv, optionalEnvInt, optionalEnvBool } from '../src/config.js';
 
 describe('id', () => {
@@ -150,5 +151,15 @@ describe('config', () => {
     process.env['BOOL_VAR'] = 'true';
     expect(optionalEnvBool('BOOL_VAR', false)).toBe(true);
     delete process.env['BOOL_VAR'];
+  });
+});
+
+describe('oneLine', () => {
+  it('turns line breaks and control characters into single spaces', () => {
+    expect(oneLine('  a\r\n\n b\u2028c\u001b[2Jd\u0000 ', 100)).toBe('a b c [2Jd');
+  });
+
+  it('cuts the text to the length asked for', () => {
+    expect(oneLine('abcdef', 3)).toBe('abc');
   });
 });

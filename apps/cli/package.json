@@ -16,7 +16,11 @@
   },
   "dependencies": {
     "@context-workspace/database": "workspace:*",
-    "@context-workspace/runtime": "workspace:*"
+    "@context-workspace/protocol": "workspace:*",
+    "@context-workspace/retrieval": "workspace:*",
+    "@context-workspace/runtime": "workspace:*",
+    "@context-workspace/shared": "workspace:*",
+    "@context-workspace/steno": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

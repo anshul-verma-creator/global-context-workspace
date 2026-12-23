@@ -1,20 +1,61 @@
 # Global Context Workspace — Build Status
 
-_Last updated: 2026-12-22, together with the first slice of milestone M2: the Claude Code edit hook (`apps/cli`)._
+_Last updated: 2026-12-23, together with the second slice of milestone M2: the Claude Code session-start hook (`apps/cli`)._
 
-This document replaces an earlier version that claimed all 30 phases were complete and 202 of 202 tests passing. That claim was not true. Everything below is taken from commands run on 2026-11-12, 2026-11-28 or 2026-12-22, or from reading the cited file. Where a number appears it was pasted from command output, not typed.
+This document replaces an earlier version that claimed all 30 phases were complete and 202 of 202 tests passing. That claim was not true. Everything below is taken from commands run on 2026-11-12, 2026-11-28, 2026-12-22 or 2026-12-23, or from reading the cited file. Where a number appears it was pasted from command output, not typed.
 
 The audit behind the status words is `docs/superpowers/plans/2026-11-12-loose-ends-roadmap.md`. Its `LE-xx` ids are used below.
 
 ## Current state
 
 - Current phase: Build Plan phases 0 to 30 have been built in some form. None of the later phases is closed against its acceptance criteria except where the matrix says `Working`.
-- Milestone: M0 and M1 are implemented and tested (M0 closes when CI is green on GitHub). M1 is proven by real-process tests; it has also been run with two different real clients (see "Local multi-agent — real clients"). M2 is started: Claude Code can be stopped from editing a file another agent holds (see "Edit hook — real Claude Code sessions"). The rest of M2 is not built.
+- Milestone: M0 and M1 are implemented and tested (M0 closes when CI is green on GitHub). M1 is proven by real-process tests; it has also been run with two different real clients (see "Local multi-agent — real clients"). M2 is started: Claude Code can be stopped from editing a file another agent holds (see "Edit hook — real Claude Code sessions"), and a new Claude Code session is given the shared context when it starts (see "Session-start hook — real Claude Code sessions"). The rest of M2 is not built.
 - Release state: the local multi-agent server is usable on one machine (`docs/LOCAL_SETUP.md`). The cloud server is not releasable: it has no authentication (LE-60) and nothing connects a local runtime to it (LE-63).
 
 ## Tests run
 
-### 2026-12-22, with the edit hook (current)
+### 2026-12-23, with the session-start hook (current)
+
+Command: `pnpm -r --no-sort --no-bail --workspace-concurrency=4 test`, after `pnpm build`, keeping the lines with `Test Files` and `Tests`. The two extra options only run packages side by side. Output, verbatim (ANSI colour codes removed):
+
+```text
+apps/vscode-extension test:  Test Files  1 passed (1)
+apps/vscode-extension test:       Tests  3 passed (3)
+packages/context-compiler test:  Test Files  1 passed (1)
+packages/context-compiler test:       Tests  21 passed (21)
+apps/server test:  Test Files  1 passed (1)
+apps/server test:       Tests  14 passed (14)
+packages/database test:  Test Files  2 passed (2)
+packages/database test:       Tests  53 passed (53)
+packages/events test:  Test Files  3 passed (3)
+packages/events test:       Tests  30 passed (30)
+apps/cli test:  Test Files  3 passed (3)
+apps/cli test:       Tests  32 passed (32)
+packages/protocol test:  Test Files  1 passed (1)
+packages/protocol test:       Tests  17 passed (17)
+packages/retrieval test:  Test Files  1 passed (1)
+packages/retrieval test:       Tests  23 passed (23)
+packages/security test:  Test Files  2 passed (2)
+packages/security test:       Tests  26 passed (26)
+packages/shared test:  Test Files  3 passed (3)
+packages/shared test:       Tests  55 passed (55)
+packages/steno test:  Test Files  1 passed (1)
+packages/steno test:       Tests  15 passed (15)
+packages/runtime test:  Test Files  10 passed (10)
+packages/runtime test:       Tests  101 passed (101)
+packages/e2e-tests test:  Test Files  10 passed | 2 skipped (12)
+packages/e2e-tests test:       Tests  89 passed | 13 skipped (102)
+apps/mcp test:  Test Files  6 passed | 1 skipped (7)
+apps/mcp test:       Tests  117 passed | 4 skipped (121)
+```
+
+Totals, summed from the output above with a script: 45 test files passed, 3 skipped; 596 tests passed, 17 skipped, 613 total. The skipped tests are the two groups described under "2026-12-22, before the edit hook".
+
+The same command gave the same test counts with `TEMP` and `TMP` set to a Windows short path (`...\120995~1\SCRATC~1\ALONGF~1`). `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. This was run on Windows only; CI has not run on this change.
+
+Later the same day, with ended intents left out of retrieval: 5 more tests in `packages/retrieval` (28) and 1 more in `apps/mcp` (118 passed, 4 skipped), every other count unchanged, so 602 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
+
+### 2026-12-22, with the edit hook
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. Output, verbatim (ANSI colour codes removed):
 
@@ -208,7 +249,7 @@ The full list, with severity and evidence, is in `docs/superpowers/plans/2026-11
 
 By design in M1, planned for later milestones:
 
-- No passive capture: apart from the Claude Code edit hook below, agents must call the tools, and nothing watches files, git or terminals (LE-50, LE-51; M2).
+- No passive capture: apart from the two Claude Code hooks below, agents must call the tools, and nothing watches files, git or terminals (LE-50, LE-51; M2).
 - No cloud sync from the local server: the outbox is filled and never drained (LE-63; M3).
 - Token counts are heuristic, `characters / 4` (LE-82).
 
@@ -219,7 +260,15 @@ Limits of the edit hook:
 - If the MCP server is started through a wrapper such as `cmd /c` and the user runs `/clear`, the agent can be stopped by its own lease until that lease expires (at most 15 minutes after the last edit for a lease taken by editing).
 - With `claude -p` nobody can answer a question, so "ask" (another agent holds the folder, or part of the file) works as a refusal.
 
-Fixed while building it: two processes that upgraded an old store at the same moment could fail with `UNIQUE constraint failed: schema_migrations.version` (`packages/database/tests/database.test.ts`, "survives another process migrating the same file").
+Limits of the session-start hook:
+
+- It gives a session what was stored when it started. What other agents record later reaches the session only through its own tool calls (LE-17).
+- It shows at most 1000 tokens. The rest is counted ("omitted: N lower-priority items"), not shown.
+- It marks stored text as records written by agents, not instructions, and keeps each text on one line. That labels a hostile entry; it does not make an agent immune to it.
+
+Found while building it, and fixed: `context_current` still listed intents whose two hours were over, because retrieval checked only the status and not `validUntil`. They also used up places among the 200 candidates it looks at. Retrieval now leaves them out (`packages/retrieval/tests/retrieval.test.ts`, "objects whose time has run out"). `context_search` still finds them, as history.
+
+Fixed while building the edit hook: two processes that upgraded an old store at the same moment could fail with `UNIQUE constraint failed: schema_migrations.version` (`packages/database/tests/database.test.ts`, "survives another process migrating the same file").
 
 Found during milestone M1 and not in the roadmap yet:
 
@@ -281,6 +330,22 @@ Time added to each edit by the hook on this machine, 9 runs: median 485 ms, maxi
 
 Not checked with a real client: the "ask" question in an interactive window, a real `NotebookEdit`, and Claude Code on macOS or Linux. The first two are covered only by tests that run the hook process directly.
 
+## Session-start hook — real Claude Code sessions
+
+Run on 2026-12-23 with Claude Code 2.1.317 (model Haiku, `claude -p`), on Windows, in a throwaway repository with a temporary `CONTEXT_HOME`. Only project settings were loaded, with the hooks added by `context install-hooks`. The first session was told to record the decision "All money amounts are integer paise" with the reason "floats lost 3 paise in the March audit". Neither is in any file of the repository. The other sessions were asked how money amounts are represented.
+
+| Session | Result |
+|---|---|
+| Second session, `context_*` tools available | Gave the decision and its reason. Its only tool call was `Grep`; it added that the files do not confirm the record |
+| Control: hooks disabled, `context_*` tools denied | "I don't know how money amounts are represented in this project" |
+| Second session resumed (`source` is `resume`), tools denied | Hook ran again; gave the decision |
+| Another session after `/clear` (`source` is `clear`), tools denied | Hook ran again and named the session's own label; gave the decision |
+| Damaged store | Session started and answered |
+
+Start-up time added on this machine, 12 runs each: median 319 ms (maximum 385 ms) in a repository without a store, 359 ms (412 ms) with 7 entries and a lease, 371 ms (449 ms) with 901 entries and a lease. Starting `node` alone: 35 ms. The summary of the store with 901 entries was 3935 characters.
+
+Not checked with a real client: `compact` and `fork`, an interactive window, and Claude Code on macOS or Linux. Tests run the hook process directly with all five sources.
+
 ## Removed files
 
 `scratch/real-client-verification.mjs` and `scratch/test-mcp-handshake.mjs` were deleted (Build Plan rule 14). Both were ad-hoc scripts for checking the old MCP server by hand. They are superseded by `packages/e2e-tests/tests/local-multi-agent.test.ts`, which starts real `apps/mcp/dist/cli.js` processes and checks the handshake, tool list, stdout cleanliness and cross-process behaviour as part of `pnpm test`. No product functionality was removed.
@@ -310,7 +375,7 @@ Not checked with a real client: the "ask" question in an interactive window, a r
 
 Milestones M0 and M1 are implemented. What comes next is the developer's choice between two milestones, both planned in `docs/superpowers/plans/2026-11-12-loose-ends-roadmap.md`:
 
-- M2, passive capture (section 4). Built: the before-edit hook of task 2.2, and `context status` of task 2.1. Not built: the other CLI commands, the other hook events, git adapter, file watcher, placeholder pipeline, promotion.
+- M2, passive capture (section 4). Built: the before-edit and session-start hooks of task 2.2, and `context status` of task 2.1. Not built: the other CLI commands, the other hook events, git adapter, file watcher, placeholder pipeline, promotion.
 - M3, cloud (section 5): authenticated server, sync up and down, cloud leases, deployment.
 
 After each milestone this document is updated with numbers pasted from the commands, per Build Plan rule 12.

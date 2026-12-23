@@ -1,8 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const MATCHER = 'Edit|Write|NotebookEdit';
-/** Seconds. A hook that takes longer is abandoned by Claude Code and the edit goes ahead. */
+/** What is installed. Without a matcher a hook runs for every way a session can start. */
+const HOOKS = [
+  { event: 'PreToolUse', command: 'pre-tool-use', matcher: 'Edit|Write|NotebookEdit' },
+  { event: 'SessionStart', command: 'session-start' },
+];
+/** Seconds. A hook that takes longer is abandoned by Claude Code and the edit or the session goes ahead. */
 const TIMEOUT_S = 15;
 
 export interface InstallResult {
@@ -16,15 +20,15 @@ function isRecord(value: unknown): value is Json {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Our handler, whatever checkout it points to. */
-function isOurs(handler: unknown): boolean {
+/** Our handler for this hook command, whatever checkout it points to. */
+function isOurs(handler: unknown, hookCommand: string): boolean {
   if (!isRecord(handler) || !Array.isArray(handler['args'])) return false;
   const [script, command, event] = handler['args'] as unknown[];
   return (
     typeof script === 'string' &&
     script.replace(/\\/g, '/').endsWith('/apps/cli/dist/cli.js') &&
     command === 'hook' &&
-    event === 'pre-tool-use'
+    event === hookCommand
   );
 }
 
@@ -70,34 +74,48 @@ export function hookSettingsFile(input: {
   return path.join(input.env['CLAUDE_CONFIG_DIR'] ?? path.join(input.home, '.claude'), 'settings.json');
 }
 
-/** Adds the before-edit hook to a Claude Code settings file. Throws rather than guess at a file it cannot read. */
-export function installHooks(input: { file: string; cliPath: string }): InstallResult {
-  const { file } = input;
-  const settings = readSettings(file);
-  const hooks = settings['hooks'] ?? {};
-  const before = isRecord(hooks) ? (hooks['PreToolUse'] ?? []) : undefined;
-  if (!isRecord(hooks) || !Array.isArray(before)) {
-    throw new Error(`${file} has hooks in a form this command does not know, so it was left alone`);
-  }
-  const groups = before as unknown[];
+function handlersOf(group: unknown): unknown[] {
+  return isRecord(group) && Array.isArray(group['hooks']) ? (group['hooks'] as unknown[]) : [];
+}
 
-  const ours = {
-    matcher: MATCHER,
-    hooks: [{ type: 'command', command: 'node', args: [input.cliPath, 'hook', 'pre-tool-use'], timeout: TIMEOUT_S }],
-  };
-  if (groups.some((group) => JSON.stringify(group) === JSON.stringify(ours))) return { file, outcome: 'unchanged' };
-
-  const handlersOf = (group: unknown): unknown[] =>
-    isRecord(group) && Array.isArray(group['hooks']) ? (group['hooks'] as unknown[]) : [];
-  const installedBefore = groups.some((group) => handlersOf(group).some(isOurs));
+/** The groups of one event with our entry in them, or undefined when it is already there. */
+function withOurs(groups: unknown[], ours: Json, hookCommand: string): unknown[] | undefined {
+  if (groups.some((group) => JSON.stringify(group) === JSON.stringify(ours))) return undefined;
   const others = groups.flatMap((group) => {
-    const kept = handlersOf(group).filter((handler) => !isOurs(handler));
+    const kept = handlersOf(group).filter((handler) => !isOurs(handler, hookCommand));
     if (!isRecord(group) || kept.length === handlersOf(group).length) return [group];
     return kept.length === 0 ? [] : [{ ...group, hooks: kept }];
   });
+  return [...others, ours];
+}
 
-  const next = { ...settings, hooks: { ...hooks, PreToolUse: [...others, ours] } };
+/**
+ * Adds our hooks to a Claude Code settings file, or brings an earlier install up to date. Throws
+ * rather than guess at a file it cannot read.
+ */
+export function installHooks(input: { file: string; cliPath: string }): InstallResult {
+  const { file, cliPath } = input;
+  const settings = readSettings(file);
+  const hooks = settings['hooks'] ?? {};
+  const unknownShape = `${file} has hooks in a form this command does not know, so it was left alone`;
+  if (!isRecord(hooks)) throw new Error(unknownShape);
+
+  const changed: Json = {};
+  let installedBefore = false;
+  for (const { event, command, matcher } of HOOKS) {
+    const groups = hooks[event] ?? [];
+    if (!Array.isArray(groups)) throw new Error(unknownShape);
+    installedBefore ||= groups.some((group) => handlersOf(group).some((handler) => isOurs(handler, command)));
+    const ours = {
+      ...(matcher !== undefined ? { matcher } : {}),
+      hooks: [{ type: 'command', command: 'node', args: [cliPath, 'hook', command], timeout: TIMEOUT_S }],
+    };
+    const next = withOurs(groups, ours, command);
+    if (next !== undefined) changed[event] = next;
+  }
+  if (Object.keys(changed).length === 0) return { file, outcome: 'unchanged' };
+
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
+  fs.writeFileSync(file, `${JSON.stringify({ ...settings, hooks: { ...hooks, ...changed } }, null, 2)}\n`);
   return { file, outcome: installedBefore ? 'updated' : 'added' };
 }

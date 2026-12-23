@@ -7,7 +7,11 @@
   },
   "references": [
     { "path": "../../packages/database" },
-    { "path": "../../packages/runtime" }
+    { "path": "../../packages/protocol" },
+    { "path": "../../packages/retrieval" },
+    { "path": "../../packages/runtime" },
+    { "path": "../../packages/shared" },
+    { "path": "../../packages/steno" }
   ],
   "include": ["src/**/*"]
 }

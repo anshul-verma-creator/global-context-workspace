@@ -391,6 +391,7 @@ const current: ToolHandler = async (ctx, args, now) => {
     {
       repositoryId,
       capsuleId: ctx.capsuleId,
+      now,
       maxTokens: tokenBudget,
       ...(task !== undefined ? { task } : {}),
       ...(resource !== undefined ? { resources: [resource] } : {}),

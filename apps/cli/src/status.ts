@@ -6,15 +6,7 @@ import {
   resolveRepoIdentity,
 } from '@context-workspace/runtime';
 import type { RepoStore } from '@context-workspace/runtime';
-
-function isRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0); // signal 0 only asks whether the process exists
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
+import { runningSessions } from './agents.js';
 
 function iso(ms: number): string {
   return new Date(ms).toISOString();
@@ -24,12 +16,11 @@ function section(title: string, lines: string[]): string {
   return [`${title} (${String(lines.length)})`, ...lines.map((line) => `  ${line}`)].join('\n');
 }
 
-function sections({ repo, runtime }: RepoStore, now: number): string[] {
-  const agents = runtime.rawSessions
-    .listOpen(repo.repositoryId)
-    // A killed agent never closed its session, so ask whether its client is still there.
-    .filter((session) => session.hostPid !== undefined && isRunning(session.hostPid))
-    .map((session) => `${identityFromSession(session).label}  since ${iso(session.startedAt)}`);
+function sections(store: RepoStore, now: number): string[] {
+  const { repo, runtime } = store;
+  const agents = runningSessions(store).map(
+    (session) => `${identityFromSession(session).label}  since ${iso(session.startedAt)}`,
+  );
 
   const leases = runtime.leases
     .listActive(repo.repositoryId, now)

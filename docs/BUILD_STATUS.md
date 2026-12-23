@@ -55,6 +55,8 @@ The same command gave the same test counts with `TEMP` and `TMP` set to a Window
 
 Later the same day, with ended intents left out of retrieval: 5 more tests in `packages/retrieval` (28) and 1 more in `apps/mcp` (118 passed, 4 skipped), every other count unchanged, so 602 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
 
+Later still, with `context live`: 24 more tests in `apps/cli` (56), every other count unchanged, so 626 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
+
 ### 2026-12-22, with the edit hook
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. Output, verbatim (ANSI colour codes removed):
@@ -345,6 +347,20 @@ Run on 2026-12-23 with Claude Code 2.1.317 (model Haiku, `claude -p`), on Window
 Start-up time added on this machine, 12 runs each: median 319 ms (maximum 385 ms) in a repository without a store, 359 ms (412 ms) with 7 entries and a lease, 371 ms (449 ms) with 901 entries and a lease. Starting `node` alone: 35 ms. The summary of the store with 901 entries was 3935 characters.
 
 Not checked with a real client: `compact` and `fork`, an interactive window, and Claude Code on macOS or Linux. Tests run the hook process directly with all five sources.
+
+## Live view
+
+`context live` serves a page that draws the folders, files and imports of the repository and where each agent works (`apps/cli/src/live`, `apps/cli/web`). Checked on 2026-12-23, on Windows:
+
+| Case | Result |
+|---|---|
+| Two real Claude Code sessions (Haiku, `claude -p`) told to edit one file each, read through the page's own data | Both listed as editing the right file; each gone after it closed |
+| Four scripted agents on real MCP servers: held files, a file that does not exist yet, plans, one overlap | All drawn and listed; taking and releasing appear in the list of changes |
+| Server stopped while the page is open | The page says it is not up to date |
+| This repository | 19 folders, 247 files, 481 connections; the map takes about 0.2 s |
+| Generated project of 4500 files and 26820 connections | First map 2.4 s, later ones about 0.45 s, because only changed files are read again. Not looked at in a browser |
+
+Limits: it shows what the store knows, so a file changed by a shell command or by a client without the hook appears only if the agent reported it. Imports are found with patterns, not a parser, in JavaScript, TypeScript, Vue, Svelte and Python; path aliases other than `@/` and `~/` are not followed. Looked at only in Claude's built-in browser. This is not the VS Code extension or the daemon of M5.
 
 ## Removed files
 

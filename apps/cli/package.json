@@ -2,14 +2,14 @@
   "name": "@context-workspace/cli",
   "version": "0.1.0",
   "private": true,
-  "description": "The context command: shared-store status and Claude Code hooks",
+  "description": "The context command: shared-store status, live view and Claude Code hooks",
   "type": "module",
   "bin": {
     "context": "./dist/cli.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json",
     "lint": "eslint src --max-warnings 0",
     "test": "vitest run",
     "clean": "rm -rf dist *.tsbuildinfo"

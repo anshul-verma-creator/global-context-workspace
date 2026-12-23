@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Live view</title>
+    <link rel="stylesheet" href="live.css" />
+    <script type="module" src="live.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1 id="name">Loading…</h1>
+      <p id="summary"></p>
+      <ul class="legend" aria-label="What the picture shows">
+        <li><span class="key key-link"></span>imports</li>
+        <li><span class="key key-hold"></span>editing or holding</li>
+        <li><span class="key key-plan"></span>planned</li>
+        <li><span class="key key-clash"></span>two agents overlap</li>
+      </ul>
+    </header>
+    <p id="problem" role="alert" hidden></p>
+    <main id="scene">
+      <canvas id="picture" role="img" aria-label="Folders of the project, their connections, and where agents work. The table below says the same in words."></canvas>
+      <div id="tip" hidden></div>
+    </main>
+    <footer>
+      <section aria-labelledby="work-title">
+        <h2 id="work-title">Working on now</h2>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr><th>Agent</th><th>Doing</th><th>Folder</th><th>File</th><th>Last active</th><th>Free by</th></tr>
+            </thead>
+            <tbody id="work"></tbody>
+          </table>
+        </div>
+      </section>
+      <section aria-labelledby="feed-title">
+        <h2 id="feed-title">Since you opened this page</h2>
+        <ol id="feed" class="scroll"></ol>
+      </section>
+    </footer>
+  </body>
+</html>

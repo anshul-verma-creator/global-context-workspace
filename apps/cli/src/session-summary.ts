@@ -20,19 +20,15 @@ const MAX_ITEM = 100;
 
 /** In order of importance when they compete for the last space. */
 const TYPES: ContextObjectType[] = ['HANDOFF', 'DECISION', 'INTENT', 'PLACEHOLDER'];
-/** More than the default, because an intent that ran out still counts as a candidate until it is dropped here. */
+/** More than the default, so that a flood of one type leaves candidates of the others, and the count of left-out entries is right. */
 const CANDIDATES = 1000;
 
-/**
- * Shared with the repository and still valid. An intent keeps the status `active` after it has run
- * out, so the status alone does not tell.
- */
-function isInForce(object: ContextObject, now: number): boolean {
+/** Related objects are retrieved whatever their type and status, so both are checked again here. */
+function isWanted(object: ContextObject): boolean {
   return (
     TYPES.includes(object.type) &&
     ['repository', 'workspace'].includes(object.visibility) &&
-    ['active', 'confirmed', 'candidate'].includes(object.status) &&
-    (object.validUntil === undefined || object.validUntil > now)
+    ['active', 'confirmed', 'candidate'].includes(object.status)
   );
 }
 
@@ -58,12 +54,12 @@ function shortObject(object: ContextObject): ContextObject {
 }
 
 /** The newest handoff first, then the types take turns, so that a flood of one does not push out the others. */
-function select(candidates: ScoredCandidate[], now: number): ScoredCandidate[] {
+function select(candidates: ScoredCandidate[]): ScoredCandidate[] {
   const seen = new Map<ContextObjectType, number>();
   const newestFirst = (a: ScoredCandidate, b: ScoredCandidate): number => b.object.createdAt - a.object.createdAt;
-  const inForce = candidates.filter((candidate) => isInForce(candidate.object, now));
-  const handoff = inForce.filter((candidate) => candidate.object.type === 'HANDOFF').sort(newestFirst).slice(0, 1);
-  const others = inForce.filter((candidate) => candidate.object.type !== 'HANDOFF');
+  const wanted = candidates.filter((candidate) => isWanted(candidate.object));
+  const handoff = wanted.filter((candidate) => candidate.object.type === 'HANDOFF').sort(newestFirst).slice(0, 1);
+  const others = wanted.filter((candidate) => candidate.object.type !== 'HANDOFF');
   return [...handoff, ...others].map((candidate) => {
     const { type } = candidate.object;
     const turn = (seen.get(type) ?? 0) + 1;
@@ -100,8 +96,8 @@ async function summarise(store: RepoStore, me: ClientProcess, now: number): Prom
   const leases = leaseLines(store, now);
   const head = [...opening(store, me, now), ...leases].join('\n');
   const { serialized, includedObjectIds, omittedCount } = await runtime.context.assembleQuery(
-    { workspaceId: 'local', repositoryId: repo.repositoryId, types: TYPES, candidateLimit: CANDIDATES },
-    { maxTokens: SUMMARY_TOKENS - estimateTokens(`${head}\n`), select: (candidates) => select(candidates, now) },
+    { workspaceId: 'local', repositoryId: repo.repositoryId, types: TYPES, now, candidateLimit: CANDIDATES },
+    { maxTokens: SUMMARY_TOKENS - estimateTokens(`${head}\n`), select },
   );
   if (includedObjectIds.length > 0 || omittedCount > 0) return `${head}\n${serialized}`;
   return leases.length > 0 ? head : '';

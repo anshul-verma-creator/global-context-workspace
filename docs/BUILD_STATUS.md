@@ -53,6 +53,8 @@ Totals, summed from the output above with a script: 45 test files passed, 3 skip
 
 The same command gave the same test counts with `TEMP` and `TMP` set to a Windows short path (`...\120995~1\SCRATC~1\ALONGF~1`). `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. This was run on Windows only; CI has not run on this change.
 
+Later the same day, with ended intents left out of retrieval: 5 more tests in `packages/retrieval` (28) and 1 more in `apps/mcp` (118 passed, 4 skipped), every other count unchanged, so 602 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
+
 ### 2026-12-22, with the edit hook
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. Output, verbatim (ANSI colour codes removed):
@@ -264,7 +266,7 @@ Limits of the session-start hook:
 - It shows at most 1000 tokens. The rest is counted ("omitted: N lower-priority items"), not shown.
 - It marks stored text as records written by agents, not instructions, and keeps each text on one line. That labels a hostile entry; it does not make an agent immune to it.
 
-Found while building it, not fixed: `context_current` still lists intents whose two hours are over, because retrieval checks only the status and not `validUntil`. The session-start summary leaves them out.
+Found while building it, and fixed: `context_current` still listed intents whose two hours were over, because retrieval checked only the status and not `validUntil`. They also used up places among the 200 candidates it looks at. Retrieval now leaves them out (`packages/retrieval/tests/retrieval.test.ts`, "objects whose time has run out"). `context_search` still finds them, as history.
 
 Fixed while building the edit hook: two processes that upgraded an old store at the same moment could fail with `UNIQUE constraint failed: schema_migrations.version` (`packages/database/tests/database.test.ts`, "survives another process migrating the same file").
 

@@ -61,6 +61,16 @@ function rowToObject(row: ContextObjectRow): ContextObject {
   };
 }
 
+/** The statuses of an object that is still in force, as long as its time has not run out. */
+const LIVE_STATUSES: ContextObjectStatus[] = ['active', 'confirmed', 'candidate'];
+
+/**
+ * Nothing changes the status when `validUntil` passes, so an intent stays `active` after its time.
+ * On an object that was superseded or resolved, `validUntil` says when that happened; it did not run out.
+ */
+export function hasRunOut(object: ContextObject, now: number): boolean {
+  return LIVE_STATUSES.includes(object.status) && object.validUntil !== undefined && object.validUntil <= now;
+}
 
 export interface ContextObjectFilter {
   repositoryId: string;
@@ -70,6 +80,8 @@ export interface ContextObjectFilter {
   resource?: string;
   /** Only objects with updated_at strictly greater than this. */
   updatedAfter?: number;
+  /** Leave out objects that have run out at this time; see hasRunOut. */
+  notRunOutAt?: number;
   limit?: number;
   offset?: number;
 }
@@ -175,6 +187,12 @@ export class ContextObjectsStore {
     if (filter.updatedAfter !== undefined) {
       conditions.push('updated_at > ?');
       params.push(filter.updatedAfter);
+    }
+
+    if (filter.notRunOutAt !== undefined) {
+      const live = LIVE_STATUSES.map(() => '?').join(', ');
+      conditions.push(`(valid_until IS NULL OR valid_until > ? OR status NOT IN (${live}))`);
+      params.push(filter.notRunOutAt, ...LIVE_STATUSES);
     }
 
     const limit = filter.limit ?? 100;

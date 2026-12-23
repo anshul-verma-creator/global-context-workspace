@@ -35,7 +35,7 @@ From https://code.claude.com/docs/en/hooks, read 2026-12-23:
 
 **What is selected:**
 
-- Decisions, intents, placeholders and handoffs that are still in force: status `active`, `confirmed` or `candidate`, and not past `validUntil`, and visible to the whole repository. Retrieval itself does not look at `validUntil`, and an intent keeps the status `active` after its two hours.
+- Decisions, intents, placeholders and handoffs that are still in force: status `active`, `confirmed` or `candidate`, and not past `validUntil`, and visible to the whole repository. An intent keeps the status `active` after its two hours, and retrieval did not look at `validUntil`; it now does, for `context_current` as well.
 - Only the newest handoff.
 - The handoff goes first. After it the types take turns (best decision, best intent, best placeholder, second-best decision, and so on), so that twenty fresh placeholders cannot push out every decision.
 - Leases come from `leases.listActive`, at most 8 lines.

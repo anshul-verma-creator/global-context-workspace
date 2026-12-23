@@ -481,6 +481,60 @@ describe('RetrievalEngine', () => {
     expect(result.candidates.map((c) => c.object.id)).not.toContain(excluded.id);
   });
 
+  describe('objects whose time has run out', () => {
+    const NOW = 1_000_000;
+    const intent = (description: string, validUntil: number, extra: Partial<ContextObject> = {}): ContextObject =>
+      objStore.create({
+        ...baseObj,
+        type: 'INTENT',
+        content: { kind: 'intent', description },
+        validUntil,
+        ...extra,
+      });
+    const idsFor = async (query: Partial<Parameters<RetrievalEngine['retrieve']>[0]> = {}): Promise<string[]> =>
+      (await engine.retrieve({ ...baseQuery, now: NOW, ...query })).candidates.map((c) => c.object.id);
+
+    it('leaves out an intent from the moment it ends, and keeps one that is still running', async () => {
+      const over = intent('over', NOW);
+      const running = intent('running', NOW + 1);
+      expect(await idsFor()).toEqual([running.id]);
+      expect(await idsFor({ now: NOW - 1 })).toContain(over.id);
+    });
+
+    it('uses the clock when it is not told the time', async () => {
+      const over = intent('over', Date.now() - 1000);
+      const running = intent('running', Date.now() + 60_000);
+      const found = (await engine.retrieve(baseQuery)).candidates.map((c) => c.object.id);
+      expect(found).toContain(running.id);
+      expect(found).not.toContain(over.id);
+    });
+
+    it('leaves it out of the resource, relation and full-text stages too', async () => {
+      const onFile = intent('over', NOW - 1, { resource: 'src/a.ts' });
+      const related = intent('over', NOW - 1);
+      const matching = intent('payment retry', NOW - 1);
+      const decision = makeDecision(objStore, 'still in force');
+      relStore.create({ repositoryId: 'repo_1', fromId: decision.id, relationType: 'related_to', toId: related.id });
+      const found = await idsFor({ resources: ['src/a.ts'], task: 'payment retry' });
+      expect(found).toEqual([decision.id]);
+      expect(found).not.toContain(onFile.id);
+      expect(found).not.toContain(matching.id);
+    });
+
+    it('does not let them use up the candidate limit', async () => {
+      const decision = makeDecision(objStore, 'older decision');
+      for (let i = 0; i < 5; i++) intent(`over ${String(i)}`, NOW - 1);
+      expect(await idsFor({ candidateLimit: 3 })).toEqual([decision.id]);
+    });
+
+    it('still finds a superseded decision by full text, whose validUntil says when it was replaced', async () => {
+      const old = makeDecision(objStore, 'payment retry with a queue', { status: 'superseded', validUntil: NOW - 1 });
+      makeSupersedes(relStore, makeDecision(objStore, 'no queue any more'), old);
+      const result = await engine.retrieve({ ...baseQuery, now: NOW, task: 'payment retry' });
+      expect(result.categories?.supersededDecisions.map((d) => d.object.id)).toEqual([old.id]);
+    });
+  });
+
   it('records telemetry with stage counts', async () => {
     const result = await engine.retrieve(baseQuery);
     expect(result.telemetry.latencyMs).toBeGreaterThanOrEqual(0);

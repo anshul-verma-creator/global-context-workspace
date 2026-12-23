@@ -68,7 +68,7 @@ The MCP server alone relies on Claude Code asking for the shared context, and as
 node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js install-hooks
 ```
 
-It adds two hooks to `.claude/settings.json` and keeps everything else in that file. The entries hold a path on your machine, so if you commit that file, add `--local` to write to `.claude/settings.local.json` instead. Run the command again if you move this checkout, or if you installed before the session-start hook existed: it adds what is missing. Start a new Claude Code session afterwards. To remove a hook, delete the entry whose `args` end in `"hook", "session-start"` or `"hook", "pre-tool-use"`.
+It adds three hooks to `.claude/settings.json` and keeps everything else in that file. The entries hold a path on your machine, so if you commit that file, add `--local` to write to `.claude/settings.local.json` instead. Run the command again if you move this checkout, or if you installed before one of them existed: it adds what is missing. Start a new Claude Code session afterwards. To remove a hook, delete the entry whose `args` end in `"hook", "session-start"`, `"hook", "pre-tool-use"` or `"hook", "tool-use"`.
 
 To cover every folder you use Claude Code in, git worktrees included, do both of these once instead:
 
@@ -87,6 +87,8 @@ Before each `Edit`, `Write` or `NotebookEdit`:
 - Another agent holds the folder, or one function in the file: you are asked. With `claude -p` nobody can answer, so the edit is refused.
 - Otherwise your normal permission settings apply, and this session holds the file until 15 minutes after its last edit of it, or until the session ends.
 
+The third hook, `tool-use`, notes the name of each plugin, connector or skill a session uses, for the [live view](#watch-it-live). It keeps the name and the time for a day, not what was asked or answered. It runs in the background, so nothing waits for it.
+
 The edit check needs the MCP server above: it is how a session is recognised. If the check cannot do its job, the edit goes ahead and you see a message that it was not checked. Each edit takes about half a second longer. Files changed by shell commands are not checked.
 
 If you set `CONTEXT_HOME`, `CONTEXT_DB_PATH` or `CONTEXT_REPOSITORY_ID` for the MCP server, the hooks need the same values, and they do not see the server's own `env` block. Set them where both see them: in your shell, or under `env` in Claude Code's `settings.json`.
@@ -101,18 +103,19 @@ Documentation used: https://code.claude.com/docs/en/hooks (checked 2026-12-23).
 
 ### Watch it live
 
-To see the project and what every agent is working on, run this inside the repository and open the address it prints:
+To see every project agents are working in on this computer, run this in any folder and open the address it prints:
 
 ```sh
 node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js live
 ```
 
-- Each coloured block is a folder, each dot a file, and each gold line an import. A folder stands left of the folders it imports from.
-- A folder glows in the colour of the agent that holds a file in it, with a line from the agent to the file. A dashed outline is a plan (`context_report_intent`). Red means two agents claim the same thing.
-- The table below says the same in words, and the list beside it shows what changed since you opened the page.
-- Point at a file or folder to see its connections.
+- Each project is a container with its name. It appears when an agent starts there and goes when the last one has left.
+- Inside are the agents, and next to each one the files it is changing or holds, nothing else. A moving line means the file changed in the last 90 seconds. Red means another agent claims the same file.
+- Under an agent are the plugins, connectors and skills it used in the last ten minutes, bright for the last minute. Only Claude Code tells this, through the `tool-use` hook above; other agents show Context Workspace.
+- Drag the background, or hold the middle mouse button, to move around. Scroll to zoom. Home shows everything and `.` the selected project.
+- Drag a project by its title to move it. Focus, Collapse and Hide are in its title; a hidden one comes back from the bar at the top. Plans and recent activity open at the bottom of it. The browser remembers these choices.
 
-It updates every second. It shows what the shared store knows: files that Claude Code edits with the hooks above, and files or plans that any agent reported through the tools. Imports are read from JavaScript, TypeScript, Vue, Svelte and Python files; other files appear without connections.
+It updates every second. It shows what the shared stores know: files that Claude Code edits with the hooks above, and files or plans that any agent reported through the tools. An agent needs the MCP server in the project it works in; a file it changes in another project does not show.
 
 The page only reads, and is served to this computer only. Stop it with Ctrl+C. It uses port 4620, or the next free one; `--port` picks another.
 

@@ -1,5 +1,7 @@
 import { checkEdit } from '../edit-check.js';
 import type { ClientProcess } from '../client-sessions.js';
+import { pluginOf } from '../plugin-name.js';
+import { recordPluginUse } from '../plugin-use.js';
 import { sessionSummary } from '../session-summary.js';
 
 /**
@@ -52,6 +54,19 @@ export function preToolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number
       permissionDecisionReason: verdict.reason,
     },
   });
+}
+
+/** Notes which plugin a tool call belongs to. Runs in the background and never has anything to print. */
+export function toolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
+  const input = parse(rawInput);
+  const server = input['mcp_server'];
+  const use = pluginOf(
+    text(input['tool_name']) ?? '',
+    isRecord(input['tool_input']) ? input['tool_input'] : {},
+    isRecord(server) ? text(server['name']) : undefined,
+  );
+  if (use !== undefined) recordPluginUse({ use, ...client(input, env), env, now });
+  return '';
 }
 
 /** What to print when a session starts, whatever its `source`. Empty when there is nothing to tell it. */

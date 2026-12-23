@@ -18,7 +18,7 @@ function section(title: string, lines: string[]): string {
 
 function sections(store: RepoStore, now: number): string[] {
   const { repo, runtime } = store;
-  const agents = runningSessions(store).map(
+  const agents = runningSessions(runtime, repo.repositoryId).map(
     (session) => `${identityFromSession(session).label}  since ${iso(session.startedAt)}`,
   );
 

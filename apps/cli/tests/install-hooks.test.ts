@@ -9,6 +9,11 @@ const OURS = {
   matcher: 'Edit|Write|NotebookEdit',
   hooks: [{ type: 'command', command: 'node', args: [CLI, 'hook', 'pre-tool-use'], timeout: 15 }],
 };
+/** In the background, so that no tool call waits for it. */
+const USE = {
+  matcher: '^(Skill|Agent|mcp__.+)$',
+  hooks: [{ type: 'command', command: 'node', args: [CLI, 'hook', 'tool-use'], timeout: 15, async: true }],
+};
 /** No matcher: every way a session can start. */
 const START = { hooks: [{ type: 'command', command: 'node', args: [CLI, 'hook', 'session-start'], timeout: 15 }] };
 
@@ -37,14 +42,14 @@ function given(content: string): void {
 describe('installHooks', () => {
   it('creates the settings file when there is none', () => {
     expect(install()).toEqual({ file: settings, outcome: 'added' });
-    expect(read()).toEqual({ hooks: { PreToolUse: [OURS], SessionStart: [START] } });
+    expect(read()).toEqual({ hooks: { PreToolUse: [OURS, USE], SessionStart: [START] } });
   });
 
-  it('adds the session-start hook to an install that has only the edit hook', () => {
+  it('adds what is missing to an install that has only the edit hook', () => {
     const theirs = { matcher: 'startup', hooks: [{ type: 'command', command: 'say hello' }] };
     given(JSON.stringify({ hooks: { PreToolUse: [OURS], SessionStart: [theirs] }, model: 'haiku' }));
     expect(install().outcome).toBe('updated');
-    expect(read()).toEqual({ hooks: { PreToolUse: [OURS], SessionStart: [theirs, START] }, model: 'haiku' });
+    expect(read()).toEqual({ hooks: { PreToolUse: [OURS, USE], SessionStart: [theirs, START] }, model: 'haiku' });
   });
 
   it('keeps every other setting and hook', () => {
@@ -54,7 +59,7 @@ describe('installHooks', () => {
     install();
     expect(read()).toEqual({
       permissions: { allow: ['Bash(ls)'] },
-      hooks: { PreToolUse: [theirs, OURS], Stop: stop, SessionStart: [START] },
+      hooks: { PreToolUse: [theirs, OURS, USE], Stop: stop, SessionStart: [START] },
     });
   });
 
@@ -75,6 +80,7 @@ describe('installHooks', () => {
         PreToolUse: [
           { matcher: OURS.matcher, hooks: [neighbour] },
           { ...OURS, hooks: [{ ...OURS.hooks[0], args: [moved, 'hook', 'pre-tool-use'] }] },
+          { ...USE, hooks: [{ ...USE.hooks[0], args: [moved, 'hook', 'tool-use'] }] },
         ],
         SessionStart: [{ hooks: [{ ...START.hooks[0], args: [moved, 'hook', 'session-start'] }] }],
       },
@@ -84,7 +90,7 @@ describe('installHooks', () => {
   it('accepts a file that starts with a byte-order mark', () => {
     given('\uFEFF{"model":"haiku"}');
     install();
-    expect(read()).toEqual({ model: 'haiku', hooks: { PreToolUse: [OURS], SessionStart: [START] } });
+    expect(read()).toEqual({ model: 'haiku', hooks: { PreToolUse: [OURS, USE], SessionStart: [START] } });
   });
 
   it.each([

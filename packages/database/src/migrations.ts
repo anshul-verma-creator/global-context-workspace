@@ -286,6 +286,19 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE leases ADD COLUMN source TEXT NOT NULL DEFAULT 'agent';
     `,
   },
+  {
+    version: 13,
+    description: 'Record which plugins a session used last',
+    up: `
+      CREATE TABLE IF NOT EXISTS plugin_uses (
+        session_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        last_used_at INTEGER NOT NULL,
+        PRIMARY KEY (session_id, name)
+      );
+    `,
+  },
 ];
 
 /**

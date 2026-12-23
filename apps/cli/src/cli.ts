@@ -11,7 +11,7 @@ process.env['LOG_LEVEL'] ??= 'error';
 const USAGE = `Usage: context <command>
 
   status                     agents, leases and intents in this repository
-  live [--port <number>]     show the project and what each agent works on, live, in a browser
+  live [--port <number>]     show every project agents work in, live, in a browser
   install-hooks [--local | --user]
                              make Claude Code check every edit in this repository, and give
                              every new session its shared context;
@@ -19,12 +19,15 @@ const USAGE = `Usage: context <command>
                              --user covers every folder you use Claude Code in
   hook pre-tool-use          check an edit; run by Claude Code, which passes JSON on stdin
   hook session-start         print the shared context for a new session; also run by Claude Code
+  hook tool-use              note which plugin a session uses, for the live view; also run by Claude Code
 `;
 
 /** Per hook event: its function in hooks/claude-code.ts, and what a failure meant for the user. */
 const HOOKS = {
   'pre-tool-use': { run: 'preToolUse', failure: "this edit was not checked against other agents' leases" },
   'session-start': { run: 'sessionStart', failure: 'this session started without the shared context' },
+  // Only a picture misses it, so nobody is told.
+  'tool-use': { run: 'toolUse', failure: undefined },
 } as const;
 
 /**
@@ -32,13 +35,14 @@ const HOOKS = {
  * `try` so that this also covers a missing build or a native module that does not load.
  */
 async function hook(event: string | undefined): Promise<void> {
-  if (event !== 'pre-tool-use' && event !== 'session-start') return;
+  if (event !== 'pre-tool-use' && event !== 'session-start' && event !== 'tool-use') return;
   const { run, failure } = HOOKS[event];
   try {
     const { readFileSync } = await import('node:fs');
     const hooks = await import('./hooks/claude-code.js');
     process.stdout.write(await hooks[run](readFileSync(0, 'utf8'), process.env, Date.now()));
   } catch (err) {
+    if (failure === undefined) return;
     const message = `context-workspace: ${failure}: ${String(err)}`;
     process.stderr.write(`${message}\n`);
     // Claude Code hides the stderr of a hook that exits 0, so the developer is told this way too.
@@ -58,7 +62,7 @@ async function live(options: string[]): Promise<void> {
   if ((option !== undefined && option !== '--port') || rest.length > 0 || !Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error('live takes nothing, or --port and a number');
   }
-  const { url } = await startLiveServer({ cwd: process.cwd(), env: process.env, port });
+  const { url } = await startLiveServer({ env: process.env, port });
   process.stdout.write(`Live view: ${url}\nPress Ctrl+C to stop.\n`);
 }
 

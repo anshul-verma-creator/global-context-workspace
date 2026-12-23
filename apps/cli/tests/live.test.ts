@@ -6,9 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { ContextWriter, identityFromSession, openRepoStore } from '@context-workspace/runtime';
 import type { RepoStore } from '@context-workspace/runtime';
-import { projectMap } from '../src/live/project-map.js';
-import type { ImportCache, ProjectMap } from '../src/live/project-map.js';
 import { liveState } from '../src/live/live-state.js';
+import { ProjectWatcher } from '../src/live/projects.js';
 import { startLiveServer } from '../src/live/server.js';
 import type { LiveServer } from '../src/live/server.js';
 
@@ -27,96 +26,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
-});
-
-function given(files: Record<string, string>): void {
-  for (const [name, content] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
-    fs.writeFileSync(path.join(root, name), content);
-  }
-}
-function linksOf(map: ProjectMap): string[] {
-  const files = map.blocks.flatMap((block) => block.files);
-  return map.links.map(([from, to]) => `${String(files[from])} > ${String(files[to])}`).sort();
-}
-
-describe('projectMap', () => {
-  it('makes a block of each folder, and of each folder inside one that only holds folders', () => {
-    given({ 'README.md': '', 'docs/a.md': '', 'apps/web/a.ts': '', 'apps/api/src/b.ts': '', 'lib/deep/c.ts': '' });
-    expect(projectMap(root).blocks).toEqual([
-      { id: '.', files: ['README.md'], hidden: 0 },
-      { id: 'apps/api', files: ['apps/api/src/b.ts'], hidden: 0 },
-      { id: 'apps/web', files: ['apps/web/a.ts'], hidden: 0 },
-      { id: 'docs', files: ['docs/a.md'], hidden: 0 },
-      { id: 'lib', files: ['lib/deep/c.ts'], hidden: 0 },
-    ]);
-  });
-
-  it('splits a folder that holds most of the project', () => {
-    const many = Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`src/${i % 2 === 0 ? 'ui' : 'db'}/f${String(i)}.ts`, '']));
-    given({ ...many, 'src/main.ts': '', 'docs/a.md': '' });
-    expect(projectMap(root).blocks.map((block) => block.id)).toEqual(['docs', 'src', 'src/db', 'src/ui']);
-  });
-
-  it('links files by their imports, across packages too', () => {
-    given({
-      'apps/web/package.json': '{"name":"@x/web"}',
-      'apps/web/src/main.ts': "import { a } from './a.js';\nimport { api } from '@x/api';\nimport fs from 'node:fs';\nconst b = await import('./b');",
-      'apps/web/src/a.ts': "export * from './missing.js';",
-      'apps/web/src/b/index.tsx': '',
-      'apps/api/package.json': '{"name":"@x/api"}',
-      'apps/api/src/index.ts': '',
-      'tool/run.py': 'from .helpers import x\nimport tool.other',
-      'tool/helpers.py': '',
-      'tool/other.py': '',
-    });
-    expect(linksOf(projectMap(root))).toEqual([
-      'apps/web/src/main.ts > apps/api/src/index.ts',
-      'apps/web/src/main.ts > apps/web/src/a.ts',
-      'apps/web/src/main.ts > apps/web/src/b/index.tsx',
-      'tool/run.py > tool/helpers.py',
-      'tool/run.py > tool/other.py',
-    ]);
-  });
-
-  it('reads a file again only after it changed', () => {
-    given({ 'a/x.ts': "import './y'", 'a/y.ts': '', 'a/z.ts': '' });
-    const seen: ImportCache = new Map();
-    const read = vi.spyOn(fs, 'readFileSync');
-    expect(linksOf(projectMap(root, seen))).toEqual(['a/x.ts > a/y.ts']);
-    expect(read).toHaveBeenCalledTimes(3);
-    expect(linksOf(projectMap(root, seen))).toEqual(['a/x.ts > a/y.ts']);
-    expect(read).toHaveBeenCalledTimes(3);
-    given({ 'a/x.ts': "import './y'; import './z'" });
-    expect(linksOf(projectMap(root, seen))).toEqual(['a/x.ts > a/y.ts', 'a/x.ts > a/z.ts']);
-    expect(read).toHaveBeenCalledTimes(4);
-    read.mockRestore();
-  });
-
-  it('leaves out what git ignores, and without git the usual generated folders', () => {
-    given({ 'a.ts': '', 'node_modules/x/index.js': '', 'dist/a.js': '', '.gitignore': 'secret/\nnode_modules/\ndist/\n', 'secret/key.ts': '' });
-    expect(projectMap(root).blocks.flatMap((block) => block.files)).toEqual(['a.ts', 'secret/key.ts']);
-    spawnSync('git', ['init', '-q'], { cwd: root });
-    expect(projectMap(root).blocks.flatMap((block) => block.files)).toEqual(['.gitignore', 'a.ts']);
-  });
-
-  it('shows a limited number of files of one folder and says how many are left out', () => {
-    given(Object.fromEntries(Array.from({ length: 170 }, (_, i) => [`a/f${String(i)}.txt`, ''])));
-    given({ 'a/z.ts': "import './y'", 'a/y.ts': '' });
-    const [block] = projectMap(root).blocks;
-    expect(block?.files.length).toBe(150);
-    expect(block?.hidden).toBe(22);
-    expect(linksOf(projectMap(root))).toEqual(['a/z.ts > a/y.ts']);
-  });
-
-  it('gathers the smallest folders when there are very many', () => {
-    given(Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`d${String(i)}/a.txt`, ''])));
-    given({ 'big/1.txt': '', 'big/2.txt': '' });
-    const { blocks } = projectMap(root);
-    expect(blocks.length).toBe(40);
-    expect(blocks.map((block) => block.id)).toContain('big');
-    expect(blocks.find((block) => block.id === '*')?.files.length).toBe(12);
-  });
 });
 
 function agent(store: RepoStore, user: string, hostPid: number): { identity: ReturnType<typeof identityFromSession>; writer: ContextWriter } {
@@ -144,7 +53,7 @@ describe('liveState', () => {
     lease(store, alice.identity, 'src/a.ts', now);
     lease(store, gone.identity, 'src/left.ts', now);
     bob.writer.write('intent.declared', { kind: 'intent.declared', description: 'tidy up', resources: ['src'] });
-    const state = liveState(store, now);
+    const state = liveState({ repositoryId: store.repo.repositoryId, runtime: store.runtime }, now);
     store.runtime.db.close();
 
     const running = (label: string): boolean | undefined => state.agents.find((a) => a.label === label)?.running;
@@ -158,21 +67,110 @@ describe('liveState', () => {
     expect(state.work.find((w) => w.kind === 'intent')).toMatchObject({ resource: 'src', agent: bob.identity.sessionId, note: 'tidy up', overlaps: true });
   });
 
+  it('names the plugins an agent used in the last ten minutes, newest first', () => {
+    const now = Date.now();
+    const store = openRepoStore({ cwd: root, env });
+    const { sessionId } = agent(store, 'alice', process.pid).identity;
+    const used = (name: string, at: number): void => {
+      store.runtime.pluginUses.record(sessionId, { name, kind: 'plugin' }, at);
+    };
+    used('old', now - 11 * 60_000);
+    used('figma', now - 5000);
+    used('superpowers', now - 1000);
+    used('figma', now - 9000);
+    const [alice] = liveState({ repositoryId: store.repo.repositoryId, runtime: store.runtime }, now).agents;
+    store.runtime.db.close();
+    expect(alice?.plugins).toEqual([
+      { name: 'superpowers', kind: 'plugin', lastUsedAt: now - 1000 },
+      { name: 'figma', kind: 'plugin', lastUsedAt: now - 5000 },
+    ]);
+  });
+
+  it('takes no program for an agent that was there before the computer started', () => {
+    const store = openRepoStore({ cwd: root, env });
+    agent(store, 'alice', process.pid);
+    vi.spyOn(os, 'uptime').mockReturnValue(-3600);
+    const state = liveState({ repositoryId: store.repo.repositoryId, runtime: store.runtime }, Date.now());
+    vi.restoreAllMocks();
+    store.runtime.db.close();
+    expect(state.agents).toEqual([]);
+  });
+
   it('leaves out an agent that is gone and holds nothing', () => {
     const store = openRepoStore({ cwd: root, env });
     agent(store, 'gone', spawnSync(process.execPath, ['-e', '0']).pid);
-    const state = liveState(store, Date.now());
+    const state = liveState({ repositoryId: store.repo.repositoryId, runtime: store.runtime }, Date.now());
     store.runtime.db.close();
     expect(state).toEqual({ agents: [], work: [] });
   });
 });
 
-// Each test starts a server and git, which is slow on a busy Windows machine.
+describe('ProjectWatcher', () => {
+  let watcher: ProjectWatcher;
+  beforeEach(() => {
+    delete env['CONTEXT_REPOSITORY_ID'];
+    watcher = new ProjectWatcher(env);
+  });
+  afterEach(() => {
+    watcher.close();
+  });
+  function project(name: string): RepoStore {
+    fs.mkdirSync(path.join(tmp, name), { recursive: true });
+    return openRepoStore({ cwd: path.join(tmp, name), env });
+  }
+  const names = (now = Date.now()): string[] => watcher.look(now).map((p) => p.name).sort();
+
+  it('shows a project as soon as an agent starts in it, and no longer once all have left', () => {
+    expect(names()).toEqual([]);
+    const shop = project('shop');
+    expect(names()).toEqual([]);
+    const alice = agent(shop, 'alice', process.pid);
+    expect(names()).toEqual(['shop']);
+    const app = project('app');
+    agent(app, 'bob', process.pid);
+    expect(names()).toEqual(['app', 'shop']);
+    shop.runtime.rawSessions.updateStatus(alice.identity.sessionId, 'ended');
+    expect(names()).toEqual(['app']);
+    agent(shop, 'carol', process.pid);
+    expect(names()).toEqual(['app', 'shop']);
+    shop.runtime.db.close();
+    app.runtime.db.close();
+  });
+
+  it('names a project after its repository, also when a worktree opened it first', () => {
+    const inWorktree = path.join('shop', '.claude', 'worktrees', 'fix-cart');
+    const store = project(inWorktree);
+    agent(store, 'alice', process.pid);
+    const real = fs.realpathSync.native(path.join(tmp, 'shop'));
+    expect(watcher.look(Date.now())[0]).toMatchObject({ name: 'shop', path: real });
+    store.runtime.repositories.update(store.repo.repositoryId, { remoteUrl: 'github.com/acme/web-shop' });
+    expect(names()).toEqual(['web-shop']);
+    store.runtime.db.close();
+  });
+
+  it('shows the other projects when one store is damaged', () => {
+    const shop = project('shop');
+    agent(shop, 'alice', process.pid);
+    const broken = path.join(tmp, 'home', 'repos', 'broken');
+    fs.mkdirSync(broken);
+    fs.writeFileSync(path.join(broken, 'local.db'), 'this is not a database, but it is long enough to look like a file header');
+    const warned = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    expect(names()).toEqual(['shop']);
+    expect(names()).toEqual(['shop']);
+    const reports = warned.mock.calls.filter(([text]) => String(text).includes('could not be read'));
+    warned.mockRestore();
+    expect(reports.length).toBe(1);
+    // Its file is not kept open either.
+    fs.unlinkSync(path.join(broken, 'local.db'));
+    shop.runtime.db.close();
+  });
+});
+
+// Each test starts a server, which is slow on a busy Windows machine.
 describe('startLiveServer', { timeout: 20_000 }, () => {
   let server: LiveServer;
   beforeEach(async () => {
-    given({ 'src/a.ts': "import './b'", 'src/b.ts': '' });
-    server = await startLiveServer({ cwd: root, env, port: 0 });
+    server = await startLiveServer({ env, port: 0 });
   });
   afterEach(async () => {
     await server.close();
@@ -199,19 +197,20 @@ describe('startLiveServer', { timeout: 20_000 }, () => {
     expect(page.status).toBe(200);
     expect(page.headers['content-security-policy']).toContain("default-src 'none'");
     for (const [, file] of page.body.matchAll(/(?:src|href)="([^"]+)"/g)) expect((await get(`/${String(file)}`)).status).toBe(200);
-    for (const other of ['/package.json', '/../package.json', '/%2e%2e/package.json', '/src/a.ts']) expect((await get(other)).status).toBe(404);
+    for (const other of ['/package.json', '/../package.json', '/%2e%2e/package.json', '/api/map']) expect((await get(other)).status).toBe(404);
   });
 
-  it('serves the map, and a state that follows the store without ever creating it', async () => {
-    expect(JSON.parse((await get('/api/map')).body)).toMatchObject({ name: 'project', links: [[0, 1]] });
-    expect(JSON.parse((await get('/api/state')).body)).toMatchObject({ agents: [], work: [] });
+  it('serves a state that follows the stores without ever creating one', async () => {
+    expect(JSON.parse((await get('/api/state')).body)).toMatchObject({ projects: [] });
     expect(fs.existsSync(path.join(tmp, 'home'))).toBe(false);
 
     const store = openRepoStore({ cwd: root, env });
     const alice = agent(store, 'alice', process.pid);
     lease(store, alice.identity, 'src/a.ts', Date.now());
     store.runtime.db.close();
-    expect(JSON.parse((await get('/api/state')).body)).toMatchObject({ agents: [{ label: alice.identity.label }], work: [{ resource: 'src/a.ts' }] });
+    expect(JSON.parse((await get('/api/state')).body)).toMatchObject({
+      projects: [{ id: 'live-test', name: 'project', agents: [{ label: alice.identity.label }], work: [{ resource: 'src/a.ts' }] }],
+    });
   });
 
   it('refuses another host name, so that a web page cannot read it through DNS, and any change', async () => {
@@ -221,7 +220,7 @@ describe('startLiveServer', { timeout: 20_000 }, () => {
 
   it('takes the next free port when the usual one is in use', async () => {
     const port = Number(new URL(server.url).port);
-    const second = await startLiveServer({ cwd: root, env, port });
+    const second = await startLiveServer({ env, port });
     expect(Number(new URL(second.url).port)).toBeGreaterThan(port);
     await second.close();
   });

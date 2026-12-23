@@ -57,6 +57,8 @@ Later the same day, with ended intents left out of retrieval: 5 more tests in `p
 
 Later still, with `context live`: 24 more tests in `apps/cli` (56), every other count unchanged, so 626 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
 
+With the live view redrawn as a canvas of all projects: 64 tests in `apps/cli` and 92 passed, 13 skipped in `packages/e2e-tests`, every other count unchanged, so 637 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. In the full run, next to the type checks, lint and four test agents, three speed benchmarks of `packages/e2e-tests` were too slow; that package passed when run alone afterwards. Windows only, normal `TEMP`.
+
 ### 2026-12-22, with the edit hook
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. Output, verbatim (ANSI colour codes removed):
@@ -350,17 +352,16 @@ Not checked with a real client: `compact` and `fork`, an interactive window, and
 
 ## Live view
 
-`context live` serves a page that draws the folders, files and imports of the repository and where each agent works (`apps/cli/src/live`, `apps/cli/web`). Checked on 2026-12-23, on Windows:
+`context live` serves a canvas with one container for each project agents work in on this computer, and in it only the agents, the plugins they use and the files they hold (`apps/cli/src/live`, `apps/cli/web`). It replaced a first version, of the same day, that drew every folder, file and import of one repository. Checked on 2026-12-23, on Windows:
 
 | Case | Result |
 |---|---|
-| Two real Claude Code sessions (Haiku, `claude -p`) told to edit one file each, read through the page's own data | Both listed as editing the right file; each gone after it closed |
-| Four scripted agents on real MCP servers: held files, a file that does not exist yet, plans, one overlap | All drawn and listed; taking and releasing appear in the list of changes |
-| Server stopped while the page is open | The page says it is not up to date |
-| This repository | 19 folders, 247 files, 481 connections; the map takes about 0.2 s |
-| Generated project of 4500 files and 26820 connections | First map 2.4 s, later ones about 0.45 s, because only changed files are read again. Not looked at in a browser |
+| A real Claude Code session (Haiku, `claude -p`) with the three hooks, told to call an MCP tool, use a skill of a plugin and edit a file | The project's name, the agent, `superpowers`, `context-workspace` and the file are listed; the project is gone after the session closed |
+| Four scripted agents (Claude Code twice, Cursor, Codex) on real MCP servers in three projects, with an overlap and a plan | All drawn; the third project appeared by itself when its agent started |
+| Drag a project, move the view with the left and the middle button, zoom at the pointer, collapse, hide and bring back, plans | Each did what it should; tried with events sent by a script |
+| 200 stores of old projects, one in use | First look 1.6 s, later ones 20 to 95 ms |
 
-Limits: it shows what the store knows, so a file changed by a shell command or by a client without the hook appears only if the agent reported it. Imports are found with patterns, not a parser, in JavaScript, TypeScript, Vue, Svelte and Python; path aliases other than `@/` and `~/` are not followed. Looked at only in Claude's built-in browser. This is not the VS Code extension or the daemon of M5.
+Limits: it shows what the stores know. A file changed by a shell command, by a client without the hook, or in another project than the one the session was started in, does not appear. Plugins are known for Claude Code only, and not for commands the user types. Looked at only in Claude's built-in browser. This is not the VS Code extension or the daemon of M5.
 
 ## Removed files
 

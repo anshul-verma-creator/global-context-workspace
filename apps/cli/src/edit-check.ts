@@ -11,13 +11,8 @@ import {
 } from '@context-workspace/runtime';
 import type { DetectedConflict, RepoStore } from '@context-workspace/runtime';
 import { LEASE_DEFAULT_TTL_MS } from '@context-workspace/database';
-import type { LocalSession } from '@context-workspace/database';
-
-/** What the hook knows about the client it runs for. Either value is enough to find its session. */
-export interface ClientProcess {
-  nativeSessionId?: string;
-  hostPid?: number;
-}
+import { mySessions } from './client-sessions.js';
+import type { ClientProcess } from './client-sessions.js';
 
 export interface EditCheck {
   /** Absolute path of the file about to change. */
@@ -42,17 +37,6 @@ function gitCheckoutOf(file: string): string | undefined {
 
 function isOutsideRepository(resource: string): boolean {
   return resource === '..' || resource.startsWith('../') || path.isAbsolute(resource);
-}
-
-/**
- * The open sessions of this client, the one to act for first. The session id changes on /clear while
- * the client's process stays the same; behind a wrapper such as `cmd /c` it is the other way round.
- */
-function mySessions(store: RepoStore, me: ClientProcess): LocalSession[] {
-  const open = store.runtime.rawSessions.listOpen(store.repo.repositoryId);
-  const byProcess = open.filter((s) => s.hostPid !== undefined && s.hostPid === me.hostPid);
-  const byId = open.filter((s) => s.nativeSessionId !== undefined && s.nativeSessionId === me.nativeSessionId);
-  return [...new Set([...byProcess, ...byId])];
 }
 
 function verdictOf(conflicts: DetectedConflict[]): EditVerdict {

@@ -35,9 +35,21 @@ importers:
       '@context-workspace/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@context-workspace/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@context-workspace/retrieval':
+        specifier: workspace:*
+        version: link:../../packages/retrieval
       '@context-workspace/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@context-workspace/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@context-workspace/steno':
+        specifier: workspace:*
+        version: link:../../packages/steno
     devDependencies:
       '@types/node':
         specifier: ^20.0.0

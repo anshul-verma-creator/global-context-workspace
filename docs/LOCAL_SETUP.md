@@ -4,7 +4,7 @@
 
 A local MCP server that lets different AI coding agents on one machine (for example Claude Code and Cursor) share memory about one repository and avoid editing the same file at once. Each agent starts its own `node apps/mcp/dist/cli.js` process over stdio. All processes read and write one SQLite database kept outside your repository. The server offers eleven tools: `context_search`, `context_get`, `context_current`, `context_handoff`, `context_report_decision`, `context_report_intent`, `context_report_placeholder`, `context_report_question`, `context_conflicts`, `context_lease` and `context_resolve`.
 
-Agents call the tools themselves; nothing captures their work passively yet (roadmap LE-50, LE-51). Claude Code can also be stopped from editing a file another agent holds, without calling any tool: see "Stop conflicting edits" below. For everything else, paste the block from `docs/AGENT_INSTRUCTIONS.md` into your repository so they do.
+Agents call the tools themselves; nothing captures their work passively yet (roadmap LE-50, LE-51). Claude Code can do two things without calling any tool: start each session with the shared context, and be stopped from editing a file another agent holds. See "Hooks: shared context and conflicting edits" below. For everything else, paste the block from `docs/AGENT_INSTRUCTIONS.md` into your repository so they do.
 
 Nothing leaves your machine. This server does not talk to the cloud server.
 
@@ -60,15 +60,15 @@ Or put this in `.mcp.json` at the repository root (Claude Code asks you to appro
 
 Documentation used: https://code.claude.com/docs/en/mcp (checked 2026-11-28).
 
-#### Stop conflicting edits
+#### Hooks: shared context and conflicting edits
 
-The MCP server alone relies on Claude Code asking before it edits. To have every edit checked, run this once inside the repository you want to share:
+The MCP server alone relies on Claude Code asking for the shared context, and asking before it edits. To give every new session the context and have every edit checked, run this once inside the repository you want to share:
 
 ```sh
 node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js install-hooks
 ```
 
-It adds one hook to `.claude/settings.json` and keeps everything else in that file. The entry holds a path on your machine, so if you commit that file, add `--local` to write to `.claude/settings.local.json` instead. Run the command again if you move this checkout. Start a new Claude Code session afterwards. To remove the hook, delete the entry whose `args` end in `"hook", "pre-tool-use"`.
+It adds two hooks to `.claude/settings.json` and keeps everything else in that file. The entries hold a path on your machine, so if you commit that file, add `--local` to write to `.claude/settings.local.json` instead. Run the command again if you move this checkout, or if you installed before the session-start hook existed: it adds what is missing. Start a new Claude Code session afterwards. To remove a hook, delete the entry whose `args` end in `"hook", "session-start"` or `"hook", "pre-tool-use"`.
 
 To cover every folder you use Claude Code in, git worktrees included, do both of these once instead:
 
@@ -77,17 +77,19 @@ claude mcp add --scope user --transport stdio context-workspace -- node /ABSOLUT
 node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js install-hooks --user
 ```
 
-`--user` writes to your own `~/.claude/settings.json` (or to `CLAUDE_CONFIG_DIR`). Run it from the main checkout: it refuses a git worktree, because removing that worktree would silently switch the checks off everywhere. A project that also has the hook still runs it once. The same file in two worktrees of a repository counts as one file.
+`--user` writes to your own `~/.claude/settings.json` (or to `CLAUDE_CONFIG_DIR`). Run it from the main checkout: it refuses a git worktree, because removing that worktree would silently switch the hooks off everywhere. A project that also has the hooks still runs them once. The same file in two worktrees of a repository counts as one file.
 
-From then on, before each `Edit`, `Write` or `NotebookEdit`:
+When a session starts, is resumed or forked, or continues after `/clear` or a compaction, Claude is given a short summary of the repository: who is changing which files, the newest handoff, and the decisions, intents and placeholders still in force. It is at most 1000 tokens and says how many entries were left out. Nothing is added when there is nothing to tell. The entries are marked as records written by agents, not instructions from you. If the summary cannot be made, the session starts without it and you see a message. Starting takes about a third of a second longer.
+
+Before each `Edit`, `Write` or `NotebookEdit`:
 
 - Another agent holds the file: the edit is refused, and Claude is told who holds it and until when.
 - Another agent holds the folder, or one function in the file: you are asked. With `claude -p` nobody can answer, so the edit is refused.
 - Otherwise your normal permission settings apply, and this session holds the file until 15 minutes after its last edit of it, or until the session ends.
 
-The hook needs the MCP server above: it is how a session is recognised. If the hook cannot do its job, the edit goes ahead and you see a message that it was not checked. Each edit takes about half a second longer. Files changed by shell commands are not checked.
+The edit check needs the MCP server above: it is how a session is recognised. If the check cannot do its job, the edit goes ahead and you see a message that it was not checked. Each edit takes about half a second longer. Files changed by shell commands are not checked.
 
-If you set `CONTEXT_HOME`, `CONTEXT_DB_PATH` or `CONTEXT_REPOSITORY_ID` for the MCP server, the hook needs the same values, and it does not see the server's own `env` block. Set them where both see them: in your shell, or under `env` in Claude Code's `settings.json`.
+If you set `CONTEXT_HOME`, `CONTEXT_DB_PATH` or `CONTEXT_REPOSITORY_ID` for the MCP server, the hooks need the same values, and they do not see the server's own `env` block. Set them where both see them: in your shell, or under `env` in Claude Code's `settings.json`.
 
 See who holds what at any time, from inside the repository:
 
@@ -95,7 +97,7 @@ See who holds what at any time, from inside the repository:
 node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js status
 ```
 
-Documentation used: https://code.claude.com/docs/en/hooks (checked 2026-12-22).
+Documentation used: https://code.claude.com/docs/en/hooks (checked 2026-12-23).
 
 ### Cursor
 
@@ -216,6 +218,8 @@ Run this yourself with two different clients open on the same repository. Call t
 Note any client that rejects a tool name or the protocol version in step 1. Record the results in `docs/BUILD_STATUS.md` under "Local multi-agent — real clients".
 
 To check the edit hook, open two Claude Code sessions in the repository. Ask the first to change a file, then ask the second to change the same file: the second is refused and names the first. `status` shows the lease as "taken by editing".
+
+To check the session-start hook, let one session record a decision, then start a second one and ask about it: it answers without calling a `context_*` tool.
 
 ## Troubleshooting
 

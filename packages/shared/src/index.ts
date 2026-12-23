@@ -12,3 +12,4 @@ export * from './hash.js';
 export * from './config.js';
 export * from './metrics.js';
 export * from './resource-path.js';
+export * from './text.js';

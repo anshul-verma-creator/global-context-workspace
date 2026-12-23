@@ -12,24 +12,33 @@ const USAGE = `Usage: context <command>
 
   status                     agents, leases and intents in this repository
   install-hooks [--local | --user]
-                             make Claude Code check every edit in this repository;
+                             make Claude Code check every edit in this repository, and give
+                             every new session its shared context;
                              --local writes .claude/settings.local.json, which is not shared;
                              --user covers every folder you use Claude Code in
   hook pre-tool-use          check an edit; run by Claude Code, which passes JSON on stdin
+  hook session-start         print the shared context for a new session; also run by Claude Code
 `;
 
+/** Per hook event: its function in hooks/claude-code.ts, and what a failure meant for the user. */
+const HOOKS = {
+  'pre-tool-use': { run: 'preToolUse', failure: "this edit was not checked against other agents' leases" },
+  'session-start': { run: 'sessionStart', failure: 'this session started without the shared context' },
+} as const;
+
 /**
- * Never blocks an edit because of its own failure. The modules are loaded inside the `try` so that
- * this also covers a missing build or a native module that does not load.
+ * Never blocks an edit or a session because of its own failure. The modules are loaded inside the
+ * `try` so that this also covers a missing build or a native module that does not load.
  */
 async function hook(event: string | undefined): Promise<void> {
-  if (event !== 'pre-tool-use') return;
+  if (event !== 'pre-tool-use' && event !== 'session-start') return;
+  const { run, failure } = HOOKS[event];
   try {
     const { readFileSync } = await import('node:fs');
-    const { preToolUse } = await import('./hooks/claude-code.js');
-    process.stdout.write(preToolUse(readFileSync(0, 'utf8'), process.env, Date.now()));
+    const hooks = await import('./hooks/claude-code.js');
+    process.stdout.write(await hooks[run](readFileSync(0, 'utf8'), process.env, Date.now()));
   } catch (err) {
-    const message = `context-workspace: this edit was not checked against other agents' leases: ${String(err)}`;
+    const message = `context-workspace: ${failure}: ${String(err)}`;
     process.stderr.write(`${message}\n`);
     // Claude Code hides the stderr of a hook that exits 0, so the developer is told this way too.
     process.stdout.write(JSON.stringify({ systemMessage: message }));
@@ -55,7 +64,7 @@ async function install(options: string[]): Promise<void> {
     repoRoot: () => resolveRepoIdentity(process.cwd(), process.env).rootPath,
   });
   const { file, outcome } = installHooks({ file: target, cliPath });
-  process.stdout.write(`Edit hook ${outcome}: ${file}\n`);
+  process.stdout.write(`Hooks ${outcome}: ${file}\n`);
 }
 
 async function main(args: string[]): Promise<void> {

@@ -8,6 +8,7 @@ import {
   RetrievalEngine,
   type RetrievalResult,
   type RetrievalQuery,
+  type ScoredCandidate,
 } from '@context-workspace/retrieval';
 import {
   ContextCompiler,
@@ -27,8 +28,11 @@ const log = createLogger({ component: 'runtime-context' });
  * It is not cached — it is assembled fresh on each call so it always
  * reflects the current state of the SQLite database.
  */
-export interface RuntimeContext {
+export interface RuntimeContext extends AssembledContext {
   session: LocalSession;
+}
+
+export interface AssembledContext {
   /** Steno-serialized context string ready for AI injection */
   serialized: string;
   /** Estimated token count of the serialized context */
@@ -54,6 +58,8 @@ export interface RuntimeContextOptions {
   conflicts?: ActiveConflict[];
   /** Objects that must always be included regardless of budget */
   required?: ContextObject[];
+  /** Last word on the retrieved candidates before they are compiled: drop, shorten or re-rank them. */
+  select?: (candidates: ScoredCandidate[]) => ScoredCandidate[];
 }
 
 /**
@@ -90,25 +96,30 @@ export class RuntimeContextAssembler {
     },
     options: RuntimeContextOptions = {},
   ): Promise<RuntimeContext> {
+    // Resolve workspaceId and repositoryId from the session's capsule
+    const assembled = await this.assembleQuery(
+      {
+        workspaceId: query.workspaceId ?? 'default',
+        repositoryId: query.repositoryId ?? session.capsuleId,
+        capsuleId: session.capsuleId,
+        ...query,
+      },
+      { scope: session.id, ...options },
+    );
+    return { session, ...assembled };
+  }
+
+  /** The same for a caller that has no session, such as a hook that runs before one is registered. */
+  async assembleQuery(
+    query: Omit<RetrievalQuery, 'maxTokens'>,
+    options: RuntimeContextOptions = {},
+  ): Promise<AssembledContext> {
     const start = Date.now();
     const maxTokens = options.maxTokens ?? 8_000;
-    const scope = options.scope ?? session.id;
+    const scope = options.scope ?? query.repositoryId;
+    const resolvedQuery: RetrievalQuery = { includeCategories: true, ...query, maxTokens };
 
-    // Resolve workspaceId and repositoryId from the session's capsule
-    const resolvedQuery: RetrievalQuery = {
-      workspaceId: query.workspaceId ?? 'default',
-      repositoryId: query.repositoryId ?? session.capsuleId,
-      capsuleId: session.capsuleId,
-      includeCategories: true,
-      ...query,
-      maxTokens,
-    };
-
-    log.debug('Assembling runtime context', {
-      sessionId: session.id,
-      capsuleId: session.capsuleId,
-      maxTokens: String(maxTokens),
-    });
+    log.debug('Assembling runtime context', { scope, maxTokens: String(maxTokens) });
 
     // Stage 1: Retrieve candidates
     const retrieval = await this.engine.retrieve(resolvedQuery);
@@ -117,7 +128,7 @@ export class RuntimeContextAssembler {
     // (specific hard-required objects can be added by the caller via query.types)
     const compilerInput: CompilerInput = {
       required: options.required ?? [],
-      candidates: retrieval.candidates,
+      candidates: options.select?.(retrieval.candidates) ?? retrieval.candidates,
       maxTokens,
       scope,
       ...(options.conflicts !== undefined ? { conflicts: options.conflicts } : {}),
@@ -128,7 +139,7 @@ export class RuntimeContextAssembler {
     const assemblyMs = Date.now() - start;
 
     log.info('Runtime context assembled', {
-      sessionId: session.id,
+      scope,
       estimatedTokens: String(compiled.estimatedTokens),
       included: String(compiled.includedObjectIds.length),
       omitted: String(compiled.omittedCount),
@@ -136,7 +147,6 @@ export class RuntimeContextAssembler {
     });
 
     return {
-      session,
       serialized: compiled.serialized,
       estimatedTokens: compiled.estimatedTokens,
       includedObjectIds: compiled.includedObjectIds,

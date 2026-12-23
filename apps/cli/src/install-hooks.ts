@@ -4,6 +4,8 @@ import path from 'node:path';
 /** What is installed. Without a matcher a hook runs for every way a session can start. */
 const HOOKS = [
   { event: 'PreToolUse', command: 'pre-tool-use', matcher: 'Edit|Write|NotebookEdit' },
+  // In the background: a tool call never waits for it.
+  { event: 'PreToolUse', command: 'tool-use', matcher: '^(Skill|Agent|mcp__.+)$', async: true },
   { event: 'SessionStart', command: 'session-start' },
 ];
 /** Seconds. A hook that takes longer is abandoned by Claude Code and the edit or the session goes ahead. */
@@ -102,13 +104,13 @@ export function installHooks(input: { file: string; cliPath: string }): InstallR
 
   const changed: Json = {};
   let installedBefore = false;
-  for (const { event, command, matcher } of HOOKS) {
-    const groups = hooks[event] ?? [];
+  for (const { event, command, matcher, ...run } of HOOKS) {
+    const groups = changed[event] ?? hooks[event] ?? [];
     if (!Array.isArray(groups)) throw new Error(unknownShape);
     installedBefore ||= groups.some((group) => handlersOf(group).some((handler) => isOurs(handler, command)));
     const ours = {
       ...(matcher !== undefined ? { matcher } : {}),
-      hooks: [{ type: 'command', command: 'node', args: [cliPath, 'hook', command], timeout: TIMEOUT_S }],
+      hooks: [{ type: 'command', command: 'node', args: [cliPath, 'hook', command], timeout: TIMEOUT_S, ...run }],
     };
     const next = withOurs(groups, ours, command);
     if (next !== undefined) changed[event] = next;

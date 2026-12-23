@@ -1,6 +1,10 @@
 import { ConflictEngine, identityFromSession } from '@context-workspace/runtime';
-import type { RepoStore } from '@context-workspace/runtime';
+import type { ContextRuntime } from '@context-workspace/runtime';
+import type { PluginUse } from '@context-workspace/database';
 import { runningSessions } from '../agents.js';
+
+/** A plugin that was not used for longer than this is no longer shown. */
+const PLUGIN_SHOWN_MS = 10 * 60_000;
 
 export interface LiveAgent {
   /** Session id. */
@@ -9,6 +13,8 @@ export interface LiveAgent {
   /** False when its client was killed and it still holds something. */
   running: boolean;
   since?: number;
+  /** Plugins, connectors and skills it used lately, newest first. */
+  plugins: PluginUse[];
 }
 
 export interface LiveWork {
@@ -31,23 +37,28 @@ export interface LiveState {
   work: LiveWork[];
 }
 
-export function liveState(store: RepoStore, now: number): LiveState {
-  const { repo, runtime } = store;
+export function liveState({ repositoryId, runtime }: { repositoryId: string; runtime: ContextRuntime }, now: number): LiveState {
   const engine = new ConflictEngine(runtime.leases, runtime.objects);
-  const leases = new Map(runtime.leases.listActive(repo.repositoryId, now).map((lease) => [lease.id, lease]));
-  const overlapping = new Set(engine.between(repo.repositoryId, now).flatMap(({ a, b }) => [a.id, b.id]));
+  const leases = new Map(runtime.leases.listActive(repositoryId, now).map((lease) => [lease.id, lease]));
+  const overlapping = new Set(engine.between(repositoryId, now).flatMap(({ a, b }) => [a.id, b.id]));
 
   const agents = new Map<string, LiveAgent>();
-  for (const session of runningSessions(store)) {
-    agents.set(session.id, { id: session.id, label: identityFromSession(session).label, running: true, since: session.startedAt });
+  for (const session of runningSessions(runtime, repositoryId)) {
+    agents.set(session.id, {
+      id: session.id,
+      label: identityFromSession(session).label,
+      running: true,
+      since: session.startedAt,
+      plugins: runtime.pluginUses.listSince(session.id, now - PLUGIN_SHOWN_MS),
+    });
   }
 
   const work: LiveWork[] = [];
-  for (const claim of engine.claims(repo.repositoryId, now)) {
+  for (const claim of engine.claims(repositoryId, now)) {
     const lease = leases.get(claim.id);
     // A plan of an agent that has left says nothing about what happens now; a file it holds is still blocked.
     if (claim.kind === 'intent' && !agents.has(claim.sessionId)) continue;
-    if (!agents.has(claim.sessionId)) agents.set(claim.sessionId, { id: claim.sessionId, label: claim.holderLabel, running: false });
+    if (!agents.has(claim.sessionId)) agents.set(claim.sessionId, { id: claim.sessionId, label: claim.holderLabel, running: false, plugins: [] });
     work.push({
       id: claim.id,
       kind: claim.kind,

@@ -39,8 +39,14 @@ export class LocalDb {
       verbose: options.verbose === true ? (sql) => log.debug(`SQL: ${sql}`) : undefined,
     });
 
-    this._configure();
-    runMigrations(this.db);
+    try {
+      this._configure();
+      runMigrations(this.db);
+    } catch (err) {
+      // Nobody gets this object, so nobody else could close the file.
+      this.db.close();
+      throw err;
+    }
 
     log.info('Local SQLite database opened', { dbPath: options.dbPath });
   }

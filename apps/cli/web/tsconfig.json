@@ -10,5 +10,5 @@
     "target": "ES2022",
     "types": []
   },
-  "files": ["live.js", "layout.js"]
+  "files": ["live.js", "viewport.js"]
 }

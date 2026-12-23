@@ -8,6 +8,7 @@ import {
   ContextObjectsStore,
   RelationsStore,
   LeasesStore,
+  PluginUsesStore,
 } from '@context-workspace/database';
 import { createLogger } from '@context-workspace/shared';
 import { SessionManager } from './session-manager.js';
@@ -56,6 +57,7 @@ export class ContextRuntime {
   readonly objects: ContextObjectsStore;
   readonly relations: RelationsStore;
   readonly leases: LeasesStore;
+  readonly pluginUses: PluginUsesStore;
 
   // Runtime components
   readonly sessions: SessionManager;
@@ -77,6 +79,7 @@ export class ContextRuntime {
     this.objects = new ContextObjectsStore(this.db.db);
     this.relations = new RelationsStore(this.db.db);
     this.leases = new LeasesStore(this.db.db);
+    this.pluginUses = new PluginUsesStore(this.db.db);
 
     // Runtime components
     this.sessions = new SessionManager(this.rawSessions, this.capsules);

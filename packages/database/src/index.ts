@@ -13,3 +13,4 @@ export * from './outbox-store.js';
 export * from './context-objects-store.js';
 export * from './relations-store.js';
 export * from './leases-store.js';
+export * from './plugin-uses-store.js';

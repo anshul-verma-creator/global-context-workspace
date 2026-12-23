@@ -3,42 +3,30 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Live view</title>
+    <title>Live agents</title>
     <link rel="stylesheet" href="live.css" />
     <script type="module" src="live.js"></script>
   </head>
   <body>
-    <header>
-      <h1 id="name">Loading…</h1>
-      <p id="summary"></p>
-      <ul class="legend" aria-label="What the picture shows">
-        <li><span class="key key-link"></span>imports</li>
-        <li><span class="key key-hold"></span>editing or holding</li>
-        <li><span class="key key-plan"></span>planned</li>
-        <li><span class="key key-clash"></span>two agents overlap</li>
-      </ul>
+    <header id="bar">
+      <h1>Live agents</h1>
+      <nav id="projects" aria-label="Projects"></nav>
+      <div id="tools">
+        <button id="tidy" type="button" title="Put all projects back in order">Tidy up</button>
+        <button id="all" type="button" title="Show all projects (Home)">Show all</button>
+        <button id="out" type="button" aria-label="Zoom out" title="Zoom out (-)">−</button>
+        <output id="zoom" aria-label="Zoom">100%</output>
+        <button id="in" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button>
+      </div>
     </header>
     <p id="problem" role="alert" hidden></p>
     <main id="scene">
-      <canvas id="picture" role="img" aria-label="Folders of the project, their connections, and where agents work. The table below says the same in words."></canvas>
-      <div id="tip" hidden></div>
+      <div id="world"></div>
+      <div id="empty" hidden>
+        <h2>No agent is working right now</h2>
+        <p>Start Claude Code, Cursor or another connected agent in any project. The project appears here by itself.</p>
+      </div>
+      <p id="help">Drag to move around, scroll to zoom. Drag a project by its title to move it. Press Home to see everything.</p>
     </main>
-    <footer>
-      <section aria-labelledby="work-title">
-        <h2 id="work-title">Working on now</h2>
-        <div class="scroll">
-          <table>
-            <thead>
-              <tr><th>Agent</th><th>Doing</th><th>Folder</th><th>File</th><th>Last active</th><th>Free by</th></tr>
-            </thead>
-            <tbody id="work"></tbody>
-          </table>
-        </div>
-      </section>
-      <section aria-labelledby="feed-title">
-        <h2 id="feed-title">Since you opened this page</h2>
-        <ol id="feed" class="scroll"></ol>
-      </section>
-    </footer>
   </body>
 </html>

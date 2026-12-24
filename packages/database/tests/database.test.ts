@@ -45,7 +45,7 @@ describe('LocalDb', () => {
     const { db, tmpDir } = makeTmpDb();
     try {
       const version = getSchemaVersion(db.db);
-      expect(version).toBe(14);
+      expect(version).toBe(15);
     } finally {
       db.close();
       fs.rmSync(tmpDir, { recursive: true });
@@ -71,7 +71,7 @@ describe('LocalDb', () => {
 
       expect(() => runMigrations(mine)).not.toThrow();
       expect(raced).toBe(true);
-      expect(getSchemaVersion(mine)).toBe(14);
+      expect(getSchemaVersion(mine)).toBe(15);
     } finally {
       mine.close();
       theirs.close();
@@ -275,6 +275,22 @@ describe('SessionsStore', () => {
     store.create({ capsuleId, userId: 'u1', deviceId: 'd1', nativeSessionId: 'native_abc' });
     const found = store.findByNativeSessionId('native_abc');
     expect(found).toBeDefined();
+  });
+
+  it('counts a session as idle ten minutes after its last sign of life, or half an hour into a silent turn', () => {
+    const minutes = (n: number): number => n * 60_000;
+    const { id, startedAt } = store.create({ capsuleId, userId: 'u', deviceId: 'd' });
+    const idleAt = (at: number): boolean => store.isIdle(store.requireById(id), startedAt + minutes(at));
+    expect([idleAt(9), idleAt(10)]).toEqual([false, true]);
+
+    store.noteTurn(id, 'started', startedAt + minutes(20));
+    store.noteActivity(id, startedAt + minutes(25));
+    expect([idleAt(49), idleAt(50)]).toEqual([false, true]);
+    store.noteActivity(id, startedAt + minutes(45));
+    expect([idleAt(54), idleAt(55)]).toEqual([false, true]);
+
+    store.noteTurn(id, 'ended', startedAt + minutes(41));
+    expect([idleAt(50), idleAt(51)]).toEqual([false, true]);
   });
 
   it('multiple sessions can exist simultaneously in same capsule', () => {

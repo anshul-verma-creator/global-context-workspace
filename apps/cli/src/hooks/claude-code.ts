@@ -4,11 +4,12 @@ import { pluginOf } from '../plugin-name.js';
 import { recordPluginUse } from '../plugin-use.js';
 import { sessionSummary } from '../session-summary.js';
 import { recordShellChanges } from '../shell-changes.js';
+import { recordTurn } from '../turn.js';
 
 /**
  * Claude Code's hook contract, checked against https://code.claude.com/docs/en/hooks and
  * Claude Code 2.1.317: PreToolUse on 2026-12-22, SessionStart on 2026-12-23,
- * PostToolUse on 2026-12-24 with 2.1.355.
+ * PostToolUse, UserPromptSubmit and Stop on 2026-12-24.
  */
 
 type Json = Record<string, unknown>;
@@ -68,6 +69,16 @@ export function toolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number): 
     isRecord(server) ? text(server['name']) : undefined,
   );
   if (use !== undefined) recordPluginUse({ use, ...client(input, env), env, now });
+  return '';
+}
+
+/** Notes when a turn starts and ends: only the time, not what was asked. Runs in the background and prints nothing. */
+export function turn(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
+  const input = parse(rawInput);
+  const event = input['hook_event_name'];
+  if (event === 'UserPromptSubmit' || event === 'Stop') {
+    recordTurn({ turn: event === 'Stop' ? 'ended' : 'started', ...client(input, env), env, now });
+  }
   return '';
 }
 

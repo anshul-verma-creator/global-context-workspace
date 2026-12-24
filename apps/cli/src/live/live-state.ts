@@ -42,8 +42,13 @@ export function liveState({ repositoryId, runtime }: { repositoryId: string; run
   const leases = new Map(runtime.leases.listActive(repositoryId, now).map((lease) => [lease.id, lease]));
   const overlapping = new Set(engine.between(repositoryId, now).flatMap(({ a, b }) => [a.id, b.id]));
 
+  const claims = engine.claims(repositoryId, now);
+  // An idle agent that still holds or plans something can be in the way of others, so it stays in sight.
+  const claiming = new Set(claims.map((claim) => claim.sessionId));
+
   const agents = new Map<string, LiveAgent>();
   for (const session of runningSessions(runtime, repositoryId)) {
+    if (runtime.rawSessions.isIdle(session, now) && !claiming.has(session.id)) continue;
     agents.set(session.id, {
       id: session.id,
       label: identityFromSession(session).label,
@@ -54,7 +59,7 @@ export function liveState({ repositoryId, runtime }: { repositoryId: string; run
   }
 
   const work: LiveWork[] = [];
-  for (const claim of engine.claims(repositoryId, now)) {
+  for (const claim of claims) {
     const lease = leases.get(claim.id);
     // A plan of an agent that has left says nothing about what happens now; a file it holds is still blocked.
     if (claim.kind === 'intent' && !agents.has(claim.sessionId)) continue;

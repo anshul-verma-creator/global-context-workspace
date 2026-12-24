@@ -1,6 +1,11 @@
 import type Database from 'better-sqlite3';
 import { generateId, nowMs, StorageError, NotFoundError } from '@context-workspace/shared';
 
+/** A session counts as active for this long after it started and after each sign of life. */
+const SESSION_IDLE_MS = 10 * 60_000;
+/** A turn may read or think for a while without a sign. One the user interrupts never reports its end. */
+const SESSION_TURN_MS = 30 * 60_000;
+
 /**
  * Session record — one execution inside a capsule.
  */
@@ -17,6 +22,8 @@ export interface LocalSession {
   serverProcess?: string;
   status: 'active' | 'idle' | 'ended';
   startedAt: number;
+  /** From then on nobody seems to work in it, although its client may still run. Absent before its first sign of life. */
+  activeUntil?: number;
   endedAt?: number;
 }
 
@@ -31,6 +38,7 @@ interface SessionRow {
   server_process: string | null;
   status: string;
   started_at: number;
+  active_until: number | null;
   ended_at: number | null;
 }
 
@@ -46,6 +54,7 @@ function rowToSession(row: SessionRow): LocalSession {
     ...(row.server_process !== null ? { serverProcess: row.server_process } : {}),
     status: row.status as LocalSession['status'],
     startedAt: row.started_at,
+    ...(row.active_until !== null ? { activeUntil: row.active_until } : {}),
     ...(row.ended_at !== null ? { endedAt: row.ended_at } : {}),
   };
 }
@@ -168,6 +177,23 @@ export class SessionsStore {
       throw new NotFoundError('Session', id);
     }
     return this.requireById(id);
+  }
+
+  isIdle(session: LocalSession, now: number): boolean {
+    return (session.activeUntil ?? session.startedAt + SESSION_IDLE_MS) <= now;
+  }
+
+  /** A sign of life, such as a tool call. It never shortens the time a turn was given. */
+  noteActivity(id: string, now: number): void {
+    this.db
+      .prepare('UPDATE sessions SET active_until = MAX(COALESCE(active_until, 0), ?) WHERE id = ?')
+      .run(now + SESSION_IDLE_MS, id);
+  }
+
+  noteTurn(id: string, turn: 'started' | 'ended', now: number): void {
+    this.db
+      .prepare('UPDATE sessions SET active_until = ? WHERE id = ?')
+      .run(now + (turn === 'started' ? SESSION_TURN_MS : SESSION_IDLE_MS), id);
   }
 
   /** Get the current sequence number for a session (max client_sequence in events). */

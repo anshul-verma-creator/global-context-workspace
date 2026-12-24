@@ -19,6 +19,8 @@ const SHELL = {
   hooks: [{ type: 'command', command: 'node', args: [CLI, 'hook', 'shell-changes'], timeout: 15, async: true }],
 };
 const AFTER = { PostToolUse: [SHELL], PostToolUseFailure: [SHELL] };
+const TURN = { hooks: [{ type: 'command', command: 'node', args: [CLI, 'hook', 'turn'], timeout: 15, async: true }] };
+const TURNS = { UserPromptSubmit: [TURN], Stop: [TURN] };
 /** No matcher: every way a session can start. */
 const START = { hooks: [{ type: 'command', command: 'node', args: [CLI, 'hook', 'session-start'], timeout: 15 }] };
 
@@ -47,14 +49,14 @@ function given(content: string): void {
 describe('installHooks', () => {
   it('creates the settings file when there is none', () => {
     expect(install()).toEqual({ file: settings, outcome: 'added' });
-    expect(read()).toEqual({ hooks: { PreToolUse: [OURS, USE], ...AFTER, SessionStart: [START] } });
+    expect(read()).toEqual({ hooks: { PreToolUse: [OURS, USE], ...AFTER, SessionStart: [START], ...TURNS } });
   });
 
   it('adds what is missing to an install that has only the edit hook', () => {
     const theirs = { matcher: 'startup', hooks: [{ type: 'command', command: 'say hello' }] };
     given(JSON.stringify({ hooks: { PreToolUse: [OURS], SessionStart: [theirs] }, model: 'haiku' }));
     expect(install().outcome).toBe('updated');
-    expect(read()).toEqual({ hooks: { PreToolUse: [OURS, USE], ...AFTER, SessionStart: [theirs, START] }, model: 'haiku' });
+    expect(read()).toEqual({ hooks: { PreToolUse: [OURS, USE], ...AFTER, SessionStart: [theirs, START], ...TURNS }, model: 'haiku' });
   });
 
   it('keeps every other setting and hook', () => {
@@ -64,7 +66,7 @@ describe('installHooks', () => {
     install();
     expect(read()).toEqual({
       permissions: { allow: ['Bash(ls)'] },
-      hooks: { PreToolUse: [theirs, OURS, USE], ...AFTER, Stop: stop, SessionStart: [START] },
+      hooks: { PreToolUse: [theirs, OURS, USE], ...AFTER, SessionStart: [START], ...TURNS, Stop: [...stop, TURN] },
     });
   });
 
@@ -90,6 +92,8 @@ describe('installHooks', () => {
         PostToolUse: [{ ...SHELL, hooks: [{ ...SHELL.hooks[0], args: [moved, 'hook', 'shell-changes'] }] }],
         PostToolUseFailure: [{ ...SHELL, hooks: [{ ...SHELL.hooks[0], args: [moved, 'hook', 'shell-changes'] }] }],
         SessionStart: [{ hooks: [{ ...START.hooks[0], args: [moved, 'hook', 'session-start'] }] }],
+        UserPromptSubmit: [{ hooks: [{ ...TURN.hooks[0], args: [moved, 'hook', 'turn'] }] }],
+        Stop: [{ hooks: [{ ...TURN.hooks[0], args: [moved, 'hook', 'turn'] }] }],
       },
     });
   });
@@ -97,7 +101,7 @@ describe('installHooks', () => {
   it('accepts a file that starts with a byte-order mark', () => {
     given('\uFEFF{"model":"haiku"}');
     install();
-    expect(read()).toEqual({ model: 'haiku', hooks: { PreToolUse: [OURS, USE], ...AFTER, SessionStart: [START] } });
+    expect(read()).toEqual({ model: 'haiku', hooks: { PreToolUse: [OURS, USE], ...AFTER, SessionStart: [START], ...TURNS } });
   });
 
   it.each([

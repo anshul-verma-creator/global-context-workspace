@@ -317,8 +317,8 @@ function tellChanges(card, next) {
   /** @param {Project} project @param {string} agent @param {string} text */
   const tell = (project, agent, text) => card.log.unshift({ time: now, agent: agentName(project, agent), text });
   for (const [key, item] of had) if (!has.has(key)) tell(before, item.agent, item.kind === 'lease' ? `finished with ${item.resource}` : `closed its plan for ${item.resource}`);
-  for (const agent of before.agents) if (!next.agents.some((a) => a.id === agent.id)) tell(before, agent.id, 'left');
-  for (const agent of next.agents) if (!before.agents.some((a) => a.id === agent.id)) tell(next, agent.id, 'joined');
+  for (const agent of before.agents) if (!next.agents.some((a) => a.id === agent.id)) tell(before, agent.id, 'is no longer active');
+  for (const agent of next.agents) if (!before.agents.some((a) => a.id === agent.id)) tell(next, agent.id, 'is active');
   for (const [key, item] of has) if (!had.has(key)) tell(next, item.agent, item.kind === 'lease' ? `started on ${item.resource}` : `plans to change ${item.resource}`);
   card.log.length = Math.min(card.log.length, 50);
 }

@@ -68,7 +68,7 @@ The MCP server alone relies on Claude Code asking for the shared context, and as
 node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js install-hooks
 ```
 
-It adds five hooks to `.claude/settings.json` and keeps everything else in that file. The entries hold a path on your machine, so if you commit that file, add `--local` to write to `.claude/settings.local.json` instead. Run the command again if you move this checkout, or if you installed before one of them existed: it adds what is missing. Start a new Claude Code session afterwards. To remove a hook, delete the entry whose `args` end in `"hook", "session-start"`, `"hook", "pre-tool-use"`, `"hook", "tool-use"` or `"hook", "shell-changes"` (listed twice).
+It adds seven hooks to `.claude/settings.json` and keeps everything else in that file. The entries hold a path on your machine, so if you commit that file, add `--local` to write to `.claude/settings.local.json` instead. Run the command again if you move this checkout, or if you installed before one of them existed: it adds what is missing. Start a new Claude Code session afterwards. To remove a hook, delete the entry whose `args` end in `"hook", "session-start"`, `"hook", "pre-tool-use"`, `"hook", "tool-use"`, `"hook", "shell-changes"` (listed twice) or `"hook", "turn"` (listed twice).
 
 To cover every folder you use Claude Code in, git worktrees included, do both of these once instead:
 
@@ -91,6 +91,8 @@ The third hook, `tool-use`, notes the name of each plugin, connector or skill a 
 
 After each terminal command (`Bash` or `PowerShell`), also when it failed, `shell-changes` finds the files that changed while it ran and lets the session hold them like edited ones. It runs in the background. It cannot stop the command: if another agent holds one of the files, Claude is told afterwards. In a git repository it looks at uncommitted files that are not ignored; elsewhere at the first 5000 files, without dependency and build folders. It claims the 20 newest at most. It misses deleted files, and what a command left running in the background changes later. If you or another agent without a lease change a file in the same folder while the command runs, the command gets the credit.
 
+The `turn` hook notes when you send a message and when Claude has answered, so that the live view can leave out idle sessions. It keeps only the time, nothing of what was said, and runs in the background.
+
 The edit check needs the MCP server above: it is how a session is recognised. If the check cannot do its job, the edit goes ahead and you see a message that it was not checked. Each edit takes about half a second longer. Files changed by terminal commands are not checked beforehand.
 
 If you set `CONTEXT_HOME`, `CONTEXT_DB_PATH` or `CONTEXT_REPOSITORY_ID` for the MCP server, the hooks need the same values, and they do not see the server's own `env` block. Set them where both see them: in your shell, or under `env` in Claude Code's `settings.json`.
@@ -111,7 +113,8 @@ To see every project agents are working in on this computer, run this in any fol
 node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js live
 ```
 
-- Each project is a container with its name. It appears when an agent starts there and goes when the last one has left. VS Code connects once when it starts and again for each chat; the unused connection is not shown next to a used one.
+- Each project is a container with its name. It appears when an agent starts there and goes when the last one has left or is idle. VS Code connects once when it starts and again for each chat; the unused connection is not shown next to a used one.
+- An agent is idle after ten minutes without activity, even if its program still runs, and comes back at the next sign of it. One that still holds or plans something stays, because it can be in the way of others. Activity is a message to Claude Code, its answer, and the tool calls the hooks above see; a turn without any of these counts for half an hour. Of other agents only calls of the `context_*` tools are known.
 - Inside are the agents, and next to each one the files it is changing or holds, nothing else. A moving line means the file changed in the last 90 seconds. Red means another agent claims the same file.
 - Under an agent are the plugins, connectors and skills it used in the last ten minutes, bright for the last minute. Only Claude Code tells this, through the `tool-use` hook above; other agents show only `context-workspace`.
 - Drag the background, or hold the middle mouse button, to move around. Scroll to zoom. Home shows everything and `.` the selected project.

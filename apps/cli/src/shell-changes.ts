@@ -77,7 +77,8 @@ export function recordShellChanges(input: {
   if (store === undefined) return '';
   try {
     const mine = mySessions(store, me);
-    if (mine.length === 0) return '';
+    if (mine[0] === undefined) return '';
+    store.runtime.rawSessions.noteActivity(mine[0].id, now);
     const since = now - input.durationMs - SLACK_MS;
     // Its holder was at work on it meanwhile, so the change is most likely theirs.
     const theirs = new Set(

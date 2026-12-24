@@ -15,7 +15,9 @@ export function recordPluginUse(input: {
   if (store === undefined) return;
   try {
     const session = mySessions(store, input.me)[0];
-    if (session !== undefined) store.runtime.pluginUses.record(session.id, input.use, input.now);
+    if (session === undefined) return;
+    store.runtime.pluginUses.record(session.id, input.use, input.now);
+    store.runtime.rawSessions.noteActivity(session.id, input.now);
   } finally {
     store.runtime.db.close();
   }

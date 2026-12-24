@@ -106,9 +106,38 @@ function findRemote(cwd: string): string | undefined {
   return raw !== undefined && raw !== '' ? canonicalizeRemoteUrl(raw) : undefined;
 }
 
+/**
+ * A `git init` run by mistake in the user's own folder, or one that keeps dotfiles, would make a single
+ * project of everything below it.
+ */
+export function isUserFolder(dir: string): boolean {
+  return realpath(dir) === realpath(os.homedir());
+}
+
+/** Where programs are installed. An app that starts its servers before a project is chosen often does so there. */
+function programFolders(env: NodeJS.ProcessEnv): string[] {
+  if (process.platform !== 'win32') return ['/Applications', '/Library', '/System', '/bin', '/opt', '/snap', '/usr'];
+  const local = env['LOCALAPPDATA'];
+  return [
+    ...(local !== undefined ? [path.join(local, 'Programs')] : []),
+    ...['ProgramFiles', 'ProgramFiles(x86)', 'SystemRoot'].flatMap((name) => env[name] ?? []),
+  ];
+}
+
+/** False for the user folder, the top of a drive and program folders, unless there is a repository. */
+export function isProjectFolder(dir: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (resolveRepoIdentity(dir, env).source !== 'directory') return true;
+  const folder = realpath(dir);
+  if (isUserFolder(folder) || path.dirname(folder) === folder) return false;
+  return !programFolders(env).some((programs) => {
+    const inside = path.relative(realpath(programs), folder);
+    return !inside.startsWith('..') && !path.isAbsolute(inside);
+  });
+}
+
 export function resolveRepoIdentity(cwd: string, env: NodeJS.ProcessEnv = process.env): RepoIdentity {
   const topLevel = runGit(cwd, ['rev-parse', '--show-toplevel']);
-  const inGit = topLevel !== undefined && topLevel.length > 0;
+  const inGit = topLevel !== undefined && topLevel.length > 0 && !isUserFolder(path.resolve(cwd, topLevel));
   const rootPath = inGit ? realpath(path.resolve(cwd, topLevel)) : realpath(cwd);
 
   const base: { rootPath: string; remoteUrl?: string; branch?: string } = { rootPath };

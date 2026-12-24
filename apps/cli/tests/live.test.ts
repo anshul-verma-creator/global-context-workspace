@@ -67,6 +67,23 @@ describe('liveState', () => {
     expect(state.work.find((w) => w.kind === 'intent')).toMatchObject({ resource: 'src', agent: bob.identity.sessionId, note: 'tidy up', overlaps: true });
   });
 
+  it('leaves out a connection that was never used when the same program has another one', () => {
+    const now = Date.now();
+    const store = openRepoStore({ cwd: root, env });
+    const shown = (): string[] => liveState({ repositoryId: store.repo.repositoryId, runtime: store.runtime }, now).agents.map((a) => a.id);
+    const start = agent(store, 'alice', process.pid).identity.sessionId;
+    const elsewhere = agent(store, 'alice', process.ppid).identity.sessionId;
+    expect(shown().sort()).toEqual([start, elsewhere].sort());
+
+    const chat = agent(store, 'alice', process.pid).identity.sessionId;
+    store.runtime.pluginUses.record(chat, { name: 'context-workspace', kind: 'connector' }, now);
+    expect(shown().sort()).toEqual([chat, elsewhere].sort());
+
+    store.runtime.pluginUses.record(start, { name: 'context-workspace', kind: 'connector' }, now);
+    expect(shown().sort()).toEqual([start, chat, elsewhere].sort());
+    store.runtime.db.close();
+  });
+
   it('names the plugins an agent used in the last ten minutes, newest first', () => {
     const now = Date.now();
     const store = openRepoStore({ cwd: root, env });

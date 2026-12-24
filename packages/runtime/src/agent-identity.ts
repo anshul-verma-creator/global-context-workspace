@@ -22,6 +22,14 @@ function slug(value: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+/** Clients that do not call themselves what people call them. */
+const KNOWN_AS: Record<string, string> = {
+  'antigravity-client': 'antigravity',
+  'visual-studio-code': 'vscode',
+  'visual-studio-code-insiders': 'vscode',
+  'vscode-agent-host': 'vscode',
+};
+
 function nonEmpty(value: string | undefined): string | undefined {
   return value !== undefined && value !== '' ? value : undefined;
 }
@@ -38,7 +46,8 @@ export function resolveAgentIdentity(input: {
 }): AgentIdentity {
   const { env, sessionId } = input;
   const rawKind = nonEmpty(env['CONTEXT_AGENT_KIND']) ?? nonEmpty(input.clientName) ?? 'unknown-agent';
-  const agentKind = slug(rawKind) || 'unknown-agent';
+  const kind = slug(rawKind) || 'unknown-agent';
+  const agentKind = KNOWN_AS[kind] ?? kind;
   const userId = nonEmpty(env['CONTEXT_USER']) ?? os.userInfo().username;
   const deviceId = nonEmpty(env['CONTEXT_DEVICE']) ?? os.hostname();
 

@@ -236,6 +236,27 @@ export function canonicalToolName(name: string): string | undefined {
   return TOOL_NAMES.has(candidate) ? candidate : undefined;
 }
 
+/** For a server that was started outside a project, so that every call has to name one. */
+export function withProject(tool: ToolDef): ToolDef {
+  const project: JsonPropertySchema = {
+    type: 'string',
+    minLength: 1,
+    maxLength: 1000,
+    description: 'Absolute path of the top folder of the project you are working in',
+  };
+  return {
+    ...tool,
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: { project, ...tool.inputSchema.properties },
+      required: ['project', ...(tool.inputSchema.required ?? [])],
+    },
+  };
+}
+
+export const PROJECT_INSTRUCTIONS =
+  'This server was started outside a project. Pass `project`, the absolute path of the top folder of the project you are working in, with every call, and always the same one for one project.';
+
 export const LOCAL_SERVER_INSTRUCTIONS = `When working on a repository connected to this Context Workspace MCP server, use the context tools as a standard part of normal development workflow:
 - Before making substantial code changes or starting a new task, call context_current or context_search to retrieve shared project decisions, conventions, active tasks, and context left by other agents.
 - When beginning work on shared files or modules, declare planned changes with context_report_intent, and check for concurrent work using context_conflicts or context_lease.

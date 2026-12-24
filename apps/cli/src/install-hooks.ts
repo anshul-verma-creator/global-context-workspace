@@ -6,6 +6,9 @@ const HOOKS = [
   { event: 'PreToolUse', command: 'pre-tool-use', matcher: 'Edit|Write|NotebookEdit' },
   // In the background: a tool call never waits for it.
   { event: 'PreToolUse', command: 'tool-use', matcher: '^(Skill|Agent|mcp__.+)$', async: true },
+  { event: 'PostToolUse', command: 'shell-changes', matcher: 'Bash|PowerShell', async: true },
+  // A command that failed may have changed files before it did.
+  { event: 'PostToolUseFailure', command: 'shell-changes', matcher: 'Bash|PowerShell', async: true },
   { event: 'SessionStart', command: 'session-start' },
 ];
 /** Seconds. A hook that takes longer is abandoned by Claude Code and the edit or the session goes ahead. */

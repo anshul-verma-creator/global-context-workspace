@@ -13,6 +13,8 @@ export interface LocalSession {
   nativeSessionId?: string;
   /** Process id of the client that started this session's server. */
   hostPid?: number;
+  /** The server process of this session. Once it has ended, nobody works in the session any more. */
+  serverProcess?: string;
   status: 'active' | 'idle' | 'ended';
   startedAt: number;
   endedAt?: number;
@@ -26,6 +28,7 @@ interface SessionRow {
   agent_id: string | null;
   native_session_id: string | null;
   host_pid: number | null;
+  server_process: string | null;
   status: string;
   started_at: number;
   ended_at: number | null;
@@ -40,6 +43,7 @@ function rowToSession(row: SessionRow): LocalSession {
     ...(row.agent_id !== null ? { agentId: row.agent_id } : {}),
     ...(row.native_session_id !== null ? { nativeSessionId: row.native_session_id } : {}),
     ...(row.host_pid !== null ? { hostPid: row.host_pid } : {}),
+    ...(row.server_process !== null ? { serverProcess: row.server_process } : {}),
     status: row.status as LocalSession['status'],
     startedAt: row.started_at,
     ...(row.ended_at !== null ? { endedAt: row.ended_at } : {}),
@@ -63,6 +67,7 @@ export class SessionsStore {
     agentId?: string;
     nativeSessionId?: string;
     hostPid?: number;
+    serverProcess?: string;
     id?: string;
   }): LocalSession {
     const id = params.id ?? generateId();
@@ -71,8 +76,8 @@ export class SessionsStore {
     try {
       const stmt = this.db.prepare(`
         INSERT INTO sessions
-          (id, capsule_id, user_id, device_id, agent_id, native_session_id, host_pid, status, started_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)
+          (id, capsule_id, user_id, device_id, agent_id, native_session_id, host_pid, server_process, status, started_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
       `);
       stmt.run(
         id,
@@ -82,6 +87,7 @@ export class SessionsStore {
         params.agentId ?? null,
         params.nativeSessionId ?? null,
         params.hostPid ?? null,
+        params.serverProcess ?? null,
         now,
       );
     } catch (e) {
@@ -96,6 +102,7 @@ export class SessionsStore {
       ...(params.agentId !== undefined ? { agentId: params.agentId } : {}),
       ...(params.nativeSessionId !== undefined ? { nativeSessionId: params.nativeSessionId } : {}),
       ...(params.hostPid !== undefined ? { hostPid: params.hostPid } : {}),
+      ...(params.serverProcess !== undefined ? { serverProcess: params.serverProcess } : {}),
       status: 'active',
       startedAt: now,
     };

@@ -20,6 +20,7 @@ const USAGE = `Usage: context <command>
   hook pre-tool-use          check an edit; run by Claude Code, which passes JSON on stdin
   hook session-start         print the shared context for a new session; also run by Claude Code
   hook tool-use              note which plugin a session uses, for the live view; also run by Claude Code
+  hook shell-changes         hold the files a terminal command changed; also run by Claude Code
 `;
 
 /** Per hook event: its function in hooks/claude-code.ts, and what a failure meant for the user. */
@@ -28,6 +29,7 @@ const HOOKS = {
   'session-start': { run: 'sessionStart', failure: 'this session started without the shared context' },
   // Only a picture misses it, so nobody is told.
   'tool-use': { run: 'toolUse', failure: undefined },
+  'shell-changes': { run: 'shellChanges', failure: undefined },
 } as const;
 
 /**
@@ -35,8 +37,8 @@ const HOOKS = {
  * `try` so that this also covers a missing build or a native module that does not load.
  */
 async function hook(event: string | undefined): Promise<void> {
-  if (event !== 'pre-tool-use' && event !== 'session-start' && event !== 'tool-use') return;
-  const { run, failure } = HOOKS[event];
+  if (event === undefined || !Object.hasOwn(HOOKS, event)) return;
+  const { run, failure } = HOOKS[event as keyof typeof HOOKS];
   try {
     const { readFileSync } = await import('node:fs');
     const hooks = await import('./hooks/claude-code.js');

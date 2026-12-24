@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Where things are on the canvas. Nothing here touches the page, so it can be tested alone.
+ * Where things are on the canvas, and in which colour. Nothing here touches the page, so it can be tested alone.
  *
  * @typedef {{ x: number, y: number }} Point
  * @typedef {{ x: number, y: number, w: number, h: number }} Box
@@ -38,6 +38,20 @@ export function freeSlot(used) {
   while (used.includes(slot)) slot++;
   return slot;
 }
+
+/**
+ * A colour for a new project: one that no project on the canvas has, then the one that the fewest had before.
+ * @param {number} count @param {number[]} shown Colours on the canvas now. @param {number[]} given Colours of all projects ever seen.
+ */
+export function freeColour(count, shown, given) {
+  /** @param {number[]} list @param {number} colour */
+  const times = (list, colour) => list.filter((other) => other === colour).length;
+  const colours = [...Array(count).keys()];
+  return colours.sort((a, b) => times(shown, a) - times(shown, b) || times(given, a) - times(given, b) || a - b)[0];
+}
+
+/** How many projects stand side by side, so that they stay readable in a narrow window. @param {number} width */
+export const columnsFor = (width) => (width < 700 ? 1 : width < 1200 ? 2 : 3);
 
 /** @param {Box} a @param {Box} b @param {number} gap */
 const touches = (a, b, gap) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;

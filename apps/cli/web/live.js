@@ -1,24 +1,23 @@
 // @ts-check
-import { arrange, frame, freeSlot, zoomAt } from './viewport.js';
+import { arrange, columnsFor, frame, freeColour, freeSlot, zoomAt } from './viewport.js';
 
 /**
  * @typedef {{ name: string, kind: 'plugin' | 'connector' | 'skill', lastUsedAt: number }} PluginUse
  * @typedef {{ id: string, label: string, running: boolean, plugins: PluginUse[] }} Agent
  * @typedef {{ id: string, kind: 'lease' | 'intent', resource: string, agent: string, lastActive: number, expiresAt: number, byEditing: boolean, overlaps: boolean, note?: string }} Work
  * @typedef {{ id: string, name: string, path: string, agents: Agent[], work: Work[] }} Project
- * @typedef {{ at?: { x: number, y: number }, closed?: boolean, hidden?: boolean, plans?: boolean, activity?: boolean }} Choices What the person decided about a project.
+ * @typedef {{ at?: { x: number, y: number }, closed?: boolean, hidden?: boolean, plans?: boolean, activity?: boolean, colour?: number }} Choices What the person decided about a project, and the colour it got.
  * @typedef {{ project: Project, slot: number, el: HTMLElement, body: HTMLElement, chip: HTMLButtonElement, shown: string, allFiles: Set<string>, log: { time: number, agent: string, text: string }[], box: import('./viewport.js').Box }} Card
  */
 
 const COLOURS = ['#35d0ff', '#ff7ad9', '#a4e85a', '#b79bff', '#ff9d5c', '#5cf0c0', '#ffd84a', '#8fb4ff'];
 /** Header colours of nodes in Blender. */
 const HEADS = ['#246283', '#83314a', '#2b652b', '#79461d', '#5a3a82', '#1d725e', '#7d5f12', '#3f5fa8'];
-const APPS = /** @type {Record<string, string>} */ ({ 'claude-code': 'Claude Code', cursor: 'Cursor', codex: 'Codex', opencode: 'OpenCode', vscode: 'VS Code', gemini: 'Gemini', windsurf: 'Windsurf' });
+const APPS = /** @type {Record<string, string>} */ ({ antigravity: 'Antigravity', 'claude-code': 'Claude Code', cursor: 'Cursor', codex: 'Codex', opencode: 'OpenCode', vscode: 'VS Code', gemini: 'Gemini', windsurf: 'Windsurf' });
 /** Milliseconds within which a file or plugin counts as being worked with, not just held or remembered. */
 const FILE_LIVE = 90_000;
 const PLUGIN_LIVE = 60_000;
 const FILES_SHOWN = 6;
-const COLUMNS = 3;
 const GAP = 48;
 const GRID = 24;
 const REFRESH = 1000;
@@ -45,6 +44,7 @@ let started = false;
 let view = { x: 0, y: 0, zoom: 1 };
 /** Until the person moves the view it keeps everything in sight, also when a project joins. */
 let showAll = true;
+let columns = 1;
 let selected = '';
 
 /**
@@ -118,8 +118,8 @@ function agentNode(project, agent) {
         : 'Idle';
   const { app, tag, kind } = nameOf(agent.label);
   const plugins = make('ul', 'plugins');
-  // Only Claude Code tells which plugins it uses. Every agent shown here has this one connected.
-  if (kind !== 'claude-code') plugins.append(make('li', '', 'Context Workspace'));
+  // Only Claude Code tells which other plugins it uses. Every agent shown here has this one connected.
+  if (kind !== 'claude-code' && !agent.plugins.some((use) => use.name === 'context-workspace')) plugins.append(make('li', '', 'context-workspace'));
   for (const use of agent.plugins) {
     const item = make('li', now - use.lastUsedAt < PLUGIN_LIVE ? 'live' : '', use.name);
     item.title = `${use.kind}, used ${ago(use.lastUsedAt)}`;
@@ -294,7 +294,13 @@ function newCard(project) {
   el.ariaLabel = project.name;
   const chip = button(project.name, '', () => focus(project.id));
   chip.title = project.path;
-  for (const each of [el, chip]) each.style.setProperty('--head', HEADS[slot % HEADS.length]);
+  if (mine.colour === undefined) {
+    /** @param {string[]} ids */
+    const coloursOf = (ids) => ids.flatMap((id) => chosen(id).colour ?? []);
+    mine.colour = freeColour(HEADS.length, coloursOf([...cards.keys()]), coloursOf(Object.keys(choices)));
+    remember();
+  }
+  for (const each of [el, chip]) each.style.setProperty('--head', HEADS[mine.colour % HEADS.length]);
   world.append(el);
   element('projects').append(chip);
   /** @type {Card} */
@@ -334,18 +340,22 @@ const size = () => ({ w: scene.clientWidth, h: scene.clientHeight });
 
 /** Puts every project where it belongs, after one came, went or changed its size. */
 function place() {
+  // Nothing moves to another column while the person looks at a part of the canvas.
+  if (showAll) columns = columnsFor(size().w);
   const items = visible().map(({ project, slot, el }) => {
     const { at } = chosen(project.id);
     return { id: project.id, slot, w: el.offsetWidth, h: el.offsetHeight, ...(at === undefined ? {} : { at }) };
   });
-  const boxes = arrange(items, COLUMNS, GAP);
+  const boxes = arrange(items, columns, GAP);
   for (const card of visible()) {
     card.box = boxes.get(card.project.id) ?? card.box;
     card.el.style.left = `${card.box.x}px`;
     card.el.style.top = `${card.box.y}px`;
   }
   element('empty').hidden = cards.size > 0;
-  if (showAll) frameAll();
+  if (!showAll) return;
+  view = frame(visible().map((card) => card.box), size());
+  look(started);
 }
 /** @param {import('./viewport.js').Box} box */
 function inSight(box) {
@@ -355,8 +365,7 @@ function inSight(box) {
 }
 function frameAll() {
   showAll = true;
-  view = frame(visible().map((card) => card.box), size());
-  look(started);
+  place();
 }
 /** @param {string} id */
 function select(id) {
@@ -463,11 +472,10 @@ element('out').addEventListener('click', () => zoom(1 / 1.2));
 element('tidy').addEventListener('click', () => {
   for (const mine of Object.values(choices)) delete mine.at;
   remember();
-  showAll = true;
-  place();
+  frameAll();
 });
 new ResizeObserver(() => {
-  if (showAll) frameAll();
+  if (showAll) place();
 }).observe(scene);
 
 // ---------------------------------------------------------------- keeping up

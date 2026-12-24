@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   canonicalizeRemoteUrl,
+  isProjectFolder,
   resolveRepoIdentity,
   repoStorageDir,
   resolveContextHome,
@@ -154,6 +155,43 @@ describe('resolveRepoIdentity', () => {
     const r = makeRepo();
     git(r, ['checkout', '--detach']);
     expect(resolveRepoIdentity(r, {}).branch).toBeUndefined();
+  });
+
+  it('a repository in the user folder does not make one project of everything below it', () => {
+    const home = makeRepo('https://github.com/me/dotfiles');
+    const [one, two, real] = ['one', 'two', 'real'].map((name) => path.join(home, name)) as [string, string, string];
+    for (const dir of [one, two, real]) fs.mkdirSync(dir);
+    git(real, ['init']);
+    expect(resolveRepoIdentity(one).repositoryId).toBe('git:github.com/me/dotfiles');
+
+    vi.spyOn(os, 'homedir').mockReturnValue(home);
+    const [a, b, c] = [resolveRepoIdentity(one), resolveRepoIdentity(two), resolveRepoIdentity(real)];
+    vi.restoreAllMocks();
+    expect(a).toMatchObject({ source: 'directory', rootPath: fs.realpathSync.native(one) });
+    expect(a).not.toHaveProperty('remoteUrl');
+    expect(b.repositoryId).not.toBe(a.repositoryId);
+    expect(c.source).toBe('git-local');
+  });
+
+  it('the user folder, a drive and program folders are no projects, unless there is a repository', () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-repo-id-'));
+    created.push(outside);
+    vi.stubEnv('GIT_CEILING_DIRECTORIES', fs.realpathSync.native(outside));
+    const programs = path.join(outside, 'Programs');
+    const app = path.join(programs, 'Editor');
+    fs.mkdirSync(app, { recursive: true });
+    const env = { ...process.env, LOCALAPPDATA: outside };
+    expect(isProjectFolder(outside, env)).toBe(true);
+    expect(isProjectFolder(os.homedir(), env)).toBe(false);
+    expect(isProjectFolder(path.parse(outside).root, env)).toBe(false);
+    if (process.platform === 'win32') {
+      expect(isProjectFolder(app, env)).toBe(false);
+      expect(isProjectFolder(programs, env)).toBe(false);
+      git(app, ['init']);
+      expect(isProjectFolder(app, env)).toBe(true);
+    } else {
+      expect(isProjectFolder('/usr/share', env)).toBe(false);
+    }
   });
 
   it('a non-git directory falls back to dir:', () => {

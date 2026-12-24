@@ -68,7 +68,7 @@ The MCP server alone relies on Claude Code asking for the shared context, and as
 node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js install-hooks
 ```
 
-It adds three hooks to `.claude/settings.json` and keeps everything else in that file. The entries hold a path on your machine, so if you commit that file, add `--local` to write to `.claude/settings.local.json` instead. Run the command again if you move this checkout, or if you installed before one of them existed: it adds what is missing. Start a new Claude Code session afterwards. To remove a hook, delete the entry whose `args` end in `"hook", "session-start"`, `"hook", "pre-tool-use"` or `"hook", "tool-use"`.
+It adds five hooks to `.claude/settings.json` and keeps everything else in that file. The entries hold a path on your machine, so if you commit that file, add `--local` to write to `.claude/settings.local.json` instead. Run the command again if you move this checkout, or if you installed before one of them existed: it adds what is missing. Start a new Claude Code session afterwards. To remove a hook, delete the entry whose `args` end in `"hook", "session-start"`, `"hook", "pre-tool-use"`, `"hook", "tool-use"` or `"hook", "shell-changes"` (listed twice).
 
 To cover every folder you use Claude Code in, git worktrees included, do both of these once instead:
 
@@ -89,7 +89,9 @@ Before each `Edit`, `Write` or `NotebookEdit`:
 
 The third hook, `tool-use`, notes the name of each plugin, connector or skill a session uses, for the [live view](#watch-it-live). It keeps the name and the time for a day, not what was asked or answered. It runs in the background, so nothing waits for it.
 
-The edit check needs the MCP server above: it is how a session is recognised. If the check cannot do its job, the edit goes ahead and you see a message that it was not checked. Each edit takes about half a second longer. Files changed by shell commands are not checked.
+After each terminal command (`Bash` or `PowerShell`), also when it failed, `shell-changes` finds the files that changed while it ran and lets the session hold them like edited ones. It runs in the background. It cannot stop the command: if another agent holds one of the files, Claude is told afterwards. In a git repository it looks at uncommitted files that are not ignored; elsewhere at the first 5000 files, without dependency and build folders. It claims the 20 newest at most. It misses deleted files, and what a command left running in the background changes later. If you or another agent without a lease change a file in the same folder while the command runs, the command gets the credit.
+
+The edit check needs the MCP server above: it is how a session is recognised. If the check cannot do its job, the edit goes ahead and you see a message that it was not checked. Each edit takes about half a second longer. Files changed by terminal commands are not checked beforehand.
 
 If you set `CONTEXT_HOME`, `CONTEXT_DB_PATH` or `CONTEXT_REPOSITORY_ID` for the MCP server, the hooks need the same values, and they do not see the server's own `env` block. Set them where both see them: in your shell, or under `env` in Claude Code's `settings.json`.
 
@@ -109,13 +111,13 @@ To see every project agents are working in on this computer, run this in any fol
 node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js live
 ```
 
-- Each project is a container with its name. It appears when an agent starts there and goes when the last one has left.
+- Each project is a container with its name. It appears when an agent starts there and goes when the last one has left. VS Code connects once when it starts and again for each chat; the unused connection is not shown next to a used one.
 - Inside are the agents, and next to each one the files it is changing or holds, nothing else. A moving line means the file changed in the last 90 seconds. Red means another agent claims the same file.
-- Under an agent are the plugins, connectors and skills it used in the last ten minutes, bright for the last minute. Only Claude Code tells this, through the `tool-use` hook above; other agents show Context Workspace.
+- Under an agent are the plugins, connectors and skills it used in the last ten minutes, bright for the last minute. Only Claude Code tells this, through the `tool-use` hook above; other agents show only `context-workspace`.
 - Drag the background, or hold the middle mouse button, to move around. Scroll to zoom. Home shows everything and `.` the selected project.
 - Drag a project by its title to move it. Focus, Collapse and Hide are in its title; a hidden one comes back from the bar at the top. Plans and recent activity open at the bottom of it. The browser remembers these choices.
 
-It updates every second. It shows what the shared stores know: files that Claude Code edits with the hooks above, and files or plans that any agent reported through the tools. An agent needs the MCP server in the project it works in; a file it changes in another project does not show.
+It updates every second. It shows what the shared stores know: files that Claude Code changes with the hooks above in place, and files or plans that any agent reported through the tools. An agent needs the MCP server in the project it works in; a file it changes in another project does not show.
 
 The page only reads, and is served to this computer only. Stop it with Ctrl+C. It uses port 4620, or the next free one; `--port` picks another.
 
@@ -190,6 +192,25 @@ Put this in `.vscode/mcp.json` in the repository (or open "MCP: Open User Config
 
 Documentation used: https://code.visualstudio.com/docs/agents/reference/mcp-configuration (checked 2026-11-28). That page says the "Local harness" is deprecated and will be removed in February 2027, and points newer setups to the Copilot harness, which uses an `mcpServers` format. If your VS Code build uses the Copilot harness, follow the linked page for the key name; the command and arguments stay the same.
 
+### Antigravity
+
+Put this in `~/.gemini/config/mcp_config.json`, without a `cwd`, then quit and reopen Antigravity:
+
+```json
+{
+  "mcpServers": {
+    "context-workspace": {
+      "command": "node",
+      "args": ["/ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js"]
+    }
+  }
+}
+```
+
+Antigravity starts one server in its own program folder and uses it for every project. A server that starts in a program folder, your user folder or the top of a drive belongs to no project, so its tools ask for one more argument: `project`, the absolute path of the project's folder. The agent fills it in. Antigravity appears in the live view once it has used a tool in a project. All its chats in one project count as one agent, so they do not block each other.
+
+Documentation used: https://antigravity.google/docs/mcp/?tab=ide (checked 2026-12-23).
+
 ### Other clients
 
 Any client that can launch a stdio MCP server works: command `node`, one argument, the absolute path to `cli.js`. Use the client's own documentation for where the entry goes. To set an environment variable for the server, use the client's `env` setting for that server (a JSON object of names and values in the formats above; a `[mcp_servers.context-workspace.env]` table in Codex TOML).
@@ -210,7 +231,7 @@ All are optional. Set them in the client's `env` for the server. Agents that sho
 | `CONTEXT_CAPSULE_NAME` | Name of the capsule (work session) this process opens. | `<agent kind> <YYYY-MM-DDTHH:MM>` (UTC) |
 | `CONTEXT_WORKSPACE_ID` | Workspace id stamped on events. | `local` |
 
-Which repository is it? The server picks, in order: `CONTEXT_REPOSITORY_ID`; a `repositoryId` string in a `.context-workspace.json` file at the repository root; the canonical `origin` remote (or the first remote); a hash of the git common directory for a repository without a remote; a hash of the working directory outside git. Subdirectories and git worktrees of one repository resolve to the same identity. To pin an identity in the repository, create `.context-workspace.json`:
+Which repository is it? The server picks, in order: `CONTEXT_REPOSITORY_ID`; a `repositoryId` string in a `.context-workspace.json` file at the repository root; the canonical `origin` remote (or the first remote); a hash of the git common directory for a repository without a remote; a hash of the working directory outside git. A git repository whose root is your user folder does not count, or all projects below it would be one. Subdirectories and git worktrees of one repository resolve to the same identity. To pin an identity in the repository, create `.context-workspace.json`:
 
 ```json
 { "repositoryId": "acme-payments" }
@@ -246,5 +267,5 @@ To check the session-start hook, let one session record a decision, then start a
 - **The client shows no tools or a startup error.** Run `node /ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js` in a terminal inside the repository. It should sit silent, waiting for input. Anything it logs goes to stderr; stdout carries only protocol messages. If the file is missing, run `pnpm build` again.
 - **A `.context/` folder from an older version.** It is no longer used. If `.context/context.db` exists in the repository the server prints a note to stderr that it is ignoring it. Nothing is migrated; delete the folder when you no longer need it.
 - **Two agents do not see each other.** Almost always one of two causes. Different `CONTEXT_HOME` values: compare what each client's MCP configuration sets, because an unset value means `~/.context-runtime`. Or different repositories: the agents resolved different identities, for example one has a `CONTEXT_REPOSITORY_ID` or a `.context-workspace.json` and the other does not, or the two checkouts have different remotes. Set the same `CONTEXT_REPOSITORY_ID` for both, or commit one `.context-workspace.json`.
-- **Leases of a crashed agent stay for a while.** A clean exit releases them at once. If a client is killed outright, its leases expire on their own time limit (15 minutes unless the agent asked for a different `ttlMs`).
+- **Files of a crashed agent are still held.** They are free as soon as the agent's server process has ended, also when it was killed. In three cases they stay held until their time limit (15 minutes unless the agent asked for a different `ttlMs`): the server was started before this was built in, it runs on another system such as a container, or its process number is in use again.
 - **An edit is not refused although another agent holds the file.** Run `status` in the repository. If the lease is not listed, the server and the hook use different stores: compare the `Store:` line with the server's `CONTEXT_HOME`. If it is listed, check that the hook is in `.claude/settings.json` and that the session was started after it was added.

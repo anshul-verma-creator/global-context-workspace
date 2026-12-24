@@ -11,6 +11,7 @@ import {
   PluginUsesStore,
 } from '@context-workspace/database';
 import { createLogger } from '@context-workspace/shared';
+import { hasEnded } from './server-process.js';
 import { SessionManager } from './session-manager.js';
 import { EventLoop } from './event-loop.js';
 import { OutboxProcessor } from './outbox-processor.js';
@@ -78,7 +79,7 @@ export class ContextRuntime {
     this.outbox = new OutboxStore(this.db.db);
     this.objects = new ContextObjectsStore(this.db.db);
     this.relations = new RelationsStore(this.db.db);
-    this.leases = new LeasesStore(this.db.db);
+    this.leases = new LeasesStore(this.db.db, hasEnded);
     this.pluginUses = new PluginUsesStore(this.db.db);
 
     // Runtime components

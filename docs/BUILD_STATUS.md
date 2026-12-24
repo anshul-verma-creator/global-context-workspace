@@ -70,9 +70,11 @@ Antigravity 2.0.11 and VS Code 1.148.0 (Copilot agent) worked on a small web pag
 - The clients call themselves `antigravity-client` and `vscode-agent-host`. They are now `antigravity` and `vscode`.
 - Files changed by terminal commands did not show. The new hook `shell-changes` holds them afterwards.
 
-Checked with real Claude Code 2.1.355 sessions (Haiku) in a throwaway repository with a temporary `CONTEXT_HOME`: one whose server was started in Antigravity's program folder filled in `project` unasked; one that ran a build script held the new file within seconds, and was told that the script had changed a file another agent held. Not yet checked: the fixed version in Antigravity and VS Code themselves.
+Checked with real Claude Code 2.1.317 sessions (Haiku) in a throwaway repository with a temporary `CONTEXT_HOME`: one whose server was started in Antigravity's program folder filled in `project` unasked; one that ran a build script held the new file within seconds, and was told that the script had changed a file another agent held. Not yet checked: the fixed version in Antigravity and VS Code themselves.
 
 Tests: 68 in `apps/cli`, 109 in `packages/runtime`, 122 passed and 4 skipped in `apps/mcp`, 98 passed and 13 skipped in `packages/e2e-tests`, every other count unchanged, so 660 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
+
+Later the same day, with idle agents left out of the live view: 70 tests in `apps/cli`, 55 in `packages/database` and 103 passed, 13 skipped in `packages/e2e-tests`, every other count unchanged, so 668 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
 
 ### 2026-12-22, with the edit hook
 
@@ -375,11 +377,13 @@ Not checked with a real client: `compact` and `fork`, an interactive window, and
 | Four scripted agents (Claude Code twice, Cursor, Codex) on real MCP servers in three projects, with an overlap and a plan | All drawn; the third project appeared by itself when its agent started |
 | Drag a project, move the view with the left and the middle button, zoom at the pointer, collapse, hide and bring back, plans | Each did what it should; tried with events sent by a script |
 | Five real Claude Code sessions in three projects, one of them refused a file that another held | Drawn as they came and went; the file red |
+| A real session (Haiku) left open and quiet, with the `turn` hook | Gone from the canvas 10 minutes after its answer, back a second after the next message |
+| A copy of a store in which Antigravity and VS Code still ran, unused since the morning | Neither is shown |
 | A real session killed with 14 minutes left on a file, then another one told to edit that file | Edited it seconds later |
 | Windows 420, 1000 and 1500 pixels wide, three projects | One, two and three columns, at 53%, 69% and 70% |
 | 200 stores of old projects, one in use | First look 1.6 s, later ones 20 to 95 ms |
 
-Limits: it shows what the stores know. A file changed by a shell command, by a client without the hook, or in another project than the one the session was started in, does not appear. Plugins are known for Claude Code only, and not for commands the user types. Looked at only in Claude's built-in browser. This is not the VS Code extension or the daemon of M5.
+Limits: it shows what the stores know. A turn the user interrupts does not report its end, so its agent goes half an hour after the message instead of ten minutes. A file changed by a client without the hooks, or in another project than the one the session was started in, does not appear. Plugins are known for Claude Code only, and not for commands the user types. Looked at only in Claude's built-in browser. This is not the VS Code extension or the daemon of M5.
 
 ## Removed files
 

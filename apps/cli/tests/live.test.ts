@@ -84,6 +84,27 @@ describe('liveState', () => {
     store.runtime.db.close();
   });
 
+  it('leaves out an idle agent until it is active again, unless it holds or plans something', () => {
+    const started = Date.now();
+    const later = started + 11 * 60_000;
+    const store = openRepoStore({ cwd: root, env });
+    const [quiet, holder, planner] = ['quiet', 'holder', 'planner'].map((user) => agent(store, user, process.pid));
+    if (quiet === undefined || holder === undefined || planner === undefined) throw new Error('no agents');
+    planner.writer.write('intent.declared', { kind: 'intent.declared', description: 'tidy up', resources: ['src'] });
+    lease(store, holder.identity, 'a.ts', later - 1000);
+    const shown = (now: number): string[] =>
+      liveState({ repositoryId: store.repo.repositoryId, runtime: store.runtime }, now)
+        .agents.filter((a) => a.running)
+        .map((a) => a.label)
+        .sort();
+    const [q, h, p] = [quiet, holder, planner].map((a) => a.identity.label);
+    expect(shown(started)).toEqual([h, p, q].sort());
+    expect(shown(later)).toEqual([h, p].sort());
+    store.runtime.rawSessions.noteTurn(quiet.identity.sessionId, 'started', later);
+    expect(shown(later)).toEqual([h, p, q].sort());
+    store.runtime.db.close();
+  });
+
   it('names the plugins an agent used in the last ten minutes, newest first', () => {
     const now = Date.now();
     const store = openRepoStore({ cwd: root, env });
@@ -152,6 +173,17 @@ describe('ProjectWatcher', () => {
     expect(names()).toEqual(['app', 'shop']);
     shop.runtime.db.close();
     app.runtime.db.close();
+  });
+
+  it('takes a project away while its agents are idle, and shows it again at the next sign of life', () => {
+    const shop = project('shop');
+    const { sessionId } = agent(shop, 'alice', process.pid).identity;
+    const later = Date.now() + 11 * 60_000;
+    expect(names()).toEqual(['shop']);
+    expect(names(later)).toEqual([]);
+    shop.runtime.rawSessions.noteActivity(sessionId, later);
+    expect(names(later + 1000)).toEqual(['shop']);
+    shop.runtime.db.close();
   });
 
   it('names a project after its repository, also when a worktree opened it first', () => {

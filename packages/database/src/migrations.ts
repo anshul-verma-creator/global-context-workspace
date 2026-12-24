@@ -306,6 +306,13 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE sessions ADD COLUMN server_process TEXT;
     `,
   },
+  {
+    version: 15,
+    description: 'Record until when a session counts as active, so that the live view can leave out idle ones',
+    up: `
+      ALTER TABLE sessions ADD COLUMN active_until INTEGER;
+    `,
+  },
 ];
 
 /**

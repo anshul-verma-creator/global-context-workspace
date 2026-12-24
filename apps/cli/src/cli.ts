@@ -21,6 +21,7 @@ const USAGE = `Usage: context <command>
   hook session-start         print the shared context for a new session; also run by Claude Code
   hook tool-use              note which plugin a session uses, for the live view; also run by Claude Code
   hook shell-changes         hold the files a terminal command changed; also run by Claude Code
+  hook turn                  note when a session gets work and is done, for the live view; also run by Claude Code
 `;
 
 /** Per hook event: its function in hooks/claude-code.ts, and what a failure meant for the user. */
@@ -30,6 +31,7 @@ const HOOKS = {
   // Only a picture misses it, so nobody is told.
   'tool-use': { run: 'toolUse', failure: undefined },
   'shell-changes': { run: 'shellChanges', failure: undefined },
+  turn: { run: 'turn', failure: undefined },
 } as const;
 
 /**

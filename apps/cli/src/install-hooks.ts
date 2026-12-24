@@ -10,6 +10,8 @@ const HOOKS = [
   // A command that failed may have changed files before it did.
   { event: 'PostToolUseFailure', command: 'shell-changes', matcher: 'Bash|PowerShell', async: true },
   { event: 'SessionStart', command: 'session-start' },
+  { event: 'UserPromptSubmit', command: 'turn', async: true },
+  { event: 'Stop', command: 'turn', async: true },
 ];
 /** Seconds. A hook that takes longer is abandoned by Claude Code and the edit or the session goes ahead. */
 const TIMEOUT_S = 15;

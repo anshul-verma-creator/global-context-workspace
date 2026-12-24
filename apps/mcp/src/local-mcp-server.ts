@@ -202,6 +202,7 @@ export class LocalMcpServer {
       ctx = typeof project === 'string' ? this.contextOf(project) : this.context();
       const now = this.now();
       ctx.runtime.pluginUses.record(ctx.identity.sessionId, { name: 'context-workspace', kind: 'connector' }, now);
+      ctx.runtime.rawSessions.noteActivity(ctx.identity.sessionId, now);
       // Before touching: a lease that lapsed while the agent was idle must be noticed, not revived silently.
       ctx.leaseWatch.check(now);
       ctx.runtime.leases.touchSession(ctx.repo.repositoryId, ctx.identity.sessionId, now);

@@ -45,7 +45,7 @@ describe('LocalDb', () => {
     const { db, tmpDir } = makeTmpDb();
     try {
       const version = getSchemaVersion(db.db);
-      expect(version).toBe(13);
+      expect(version).toBe(14);
     } finally {
       db.close();
       fs.rmSync(tmpDir, { recursive: true });
@@ -71,7 +71,7 @@ describe('LocalDb', () => {
 
       expect(() => runMigrations(mine)).not.toThrow();
       expect(raced).toBe(true);
-      expect(getSchemaVersion(mine)).toBe(13);
+      expect(getSchemaVersion(mine)).toBe(14);
     } finally {
       mine.close();
       theirs.close();

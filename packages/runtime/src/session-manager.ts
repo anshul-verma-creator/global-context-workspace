@@ -32,6 +32,8 @@ export interface SessionOpenParams {
   nativeSessionId?: string;
   /** Process id of the client that started this process */
   hostPid?: number;
+  /** This process, as `thisProcess()` names it */
+  serverProcess?: string;
   /** Re-use an existing session ID instead of creating a new one */
   existingSessionId?: string;
 }
@@ -143,6 +145,7 @@ export class SessionManager {
       ...(params.agentId !== undefined ? { agentId: params.agentId } : {}),
       ...(params.nativeSessionId !== undefined ? { nativeSessionId: params.nativeSessionId } : {}),
       ...(params.hostPid !== undefined ? { hostPid: params.hostPid } : {}),
+      ...(params.serverProcess !== undefined ? { serverProcess: params.serverProcess } : {}),
     });
 
     const rts: RuntimeSession = {

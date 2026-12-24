@@ -299,6 +299,13 @@ const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 14,
+    description: 'Record the server process of a session, so that the leases of a killed one can end',
+    up: `
+      ALTER TABLE sessions ADD COLUMN server_process TEXT;
+    `,
+  },
 ];
 
 /**

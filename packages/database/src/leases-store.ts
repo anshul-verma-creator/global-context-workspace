@@ -92,7 +92,11 @@ function clampTtl(ttlMs: number): number {
 export class LeasesStore {
   private readonly db: Database.Database;
 
-  constructor(db: Database.Database) {
+  /** `hasEnded` tells whether a server process is certainly gone. Without it, only time ends a lease nobody released. */
+  constructor(
+    db: Database.Database,
+    private readonly hasEnded: (serverProcess: string) => boolean = () => false,
+  ) {
     this.db = db;
   }
 
@@ -220,6 +224,23 @@ export class LeasesStore {
          WHERE repository_id = ? AND status = 'active' AND expires_at <= ?`,
       )
       .run(now, repositoryId, now);
+
+    // A killed agent releases nothing.
+    const holders = this.db
+      .prepare<[string], { id: string; server_process: string }>(
+        `SELECT DISTINCT s.id, s.server_process FROM leases l JOIN sessions s ON s.id = l.session_id
+         WHERE l.repository_id = ? AND l.status = 'active' AND s.server_process IS NOT NULL`,
+      )
+      .all(repositoryId);
+    for (const holder of holders) {
+      if (!this.hasEnded(holder.server_process)) continue;
+      this.db
+        .prepare(
+          `UPDATE leases SET status = 'released', ended_at = ?
+           WHERE repository_id = ? AND session_id = ? AND status = 'active'`,
+        )
+        .run(now, repositoryId, holder.id);
+    }
   }
 
   private requireById(id: string): LocalLease {

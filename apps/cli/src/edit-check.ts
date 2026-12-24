@@ -4,6 +4,7 @@ import {
   ConflictEngine,
   ContextWriter,
   identityFromSession,
+  isUserFolder,
   leaseBlockers,
   openExistingRepoStore,
   resolveRepoIdentity,
@@ -28,9 +29,9 @@ export type EditVerdict = { kind: 'pass' } | { kind: 'deny' | 'ask'; reason: str
 
 const PASS: EditVerdict = { kind: 'pass' };
 
-function gitCheckoutOf(file: string): string | undefined {
+export function gitCheckoutOf(file: string): string | undefined {
   for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, '.git'))) return dir;
+    if (fs.existsSync(path.join(dir, '.git')) && !isUserFolder(dir)) return dir;
     if (path.dirname(dir) === dir) return undefined;
   }
 }
@@ -57,7 +58,8 @@ function verdictOf(conflicts: DetectedConflict[]): EditVerdict {
   return PASS;
 }
 
-function checkInStore(store: RepoStore, resource: string, me: ClientProcess, now: number): EditVerdict {
+/** Checks one file and, when nothing is in the way, holds it for this client's session. */
+export function checkInStore(store: RepoStore, resource: string, me: ClientProcess, now: number): EditVerdict {
   const { repo, runtime } = store;
   const mine = mySessions(store, me);
   const isMine = (claim: { sessionId: string }): boolean => mine.some((s) => s.id === claim.sessionId);

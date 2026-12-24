@@ -199,4 +199,17 @@ describe('edit hook, when it cannot do its job', { timeout: 30_000 }, () => {
     const opts = { cwd: repo, env: { CONTEXT_HOME: home }, stdin: '{}' };
     expect(await runContextCli(['hook', 'post-tool-use'], opts)).toMatchObject({ code: 0, stdout: '' });
   });
+
+  it('protects a project without git below a user folder that has a .git', async () => {
+    const user = makeRepo();
+    const [one, two] = ['one', 'two'].map((name) => path.join(user, name)) as [string, string];
+    for (const dir of [one, two]) fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    const env = { HOME: user, USERPROFILE: user };
+    const alice = await spawnAgent({ cwd: one, home, user: 'alice', clientName: 'claude-code', env });
+    agents.push(alice);
+    await lease(alice, FILE);
+    expect(decision(await edit('bob', FILE, { projectDir: one, env })).kind).toBe('deny');
+    // The same path in the next folder is another project.
+    expect(decision(await edit('bob', FILE, { projectDir: two, env })).kind).toBe('none');
+  });
 });

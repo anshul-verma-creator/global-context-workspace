@@ -185,17 +185,13 @@ describe('local multi-agent, real processes', () => {
     expect((await search(a, 'burst', 50)).count).toBe(50);
   });
 
-  it("killed agent's lease expires", { timeout: 20_000 }, async () => {
+  it("killed agent's lease ends at once", { timeout: 15_000 }, async () => {
     const a = await start('Claude Code', 'alice');
     const b = await start('Cursor', 'bob');
-    expect((await acquire(a, FILE, { ttlMs: 10_000 })).text).toMatch(/^Lease acquired/);
-    const acquiredAt = Date.now();
+    expect((await acquire(a, FILE, { ttlMs: 3_600_000 })).text).toMatch(/^Lease acquired/);
+    expect((await acquire(b, FILE)).text).toMatch(/^BLOCKED:/);
     a.kill();
     await a.exited;
-    const blocked = await acquire(b, FILE);
-    expect(blocked.isError).toBe(true);
-    expect(blocked.text).toMatch(/^BLOCKED:/);
-    await new Promise((resolve) => setTimeout(resolve, Math.max(0, 11_000 - (Date.now() - acquiredAt))));
     expect((await acquire(b, FILE)).text).toMatch(/^Lease acquired/);
   });
 

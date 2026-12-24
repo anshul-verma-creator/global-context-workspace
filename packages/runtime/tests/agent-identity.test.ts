@@ -69,4 +69,13 @@ describe('identityFromSession', () => {
     const session = { id: sessionId, agentId, userId, deviceId, capsuleId: 'c', status: 'active' as const, startedAt: 0 };
     expect(identityFromSession(session, 'main')).toEqual(original);
   });
+
+  it.each([
+    ['antigravity-client', 'antigravity'],
+    ['vscode-agent-host', 'vscode'],
+    ['Visual Studio Code', 'vscode'],
+    ['some-other-client', 'some-other-client'],
+  ])('knows %s as %s', (clientName, kind) => {
+    expect(resolveAgentIdentity({ clientName, env: {}, sessionId: 's' }).agentKind).toBe(kind);
+  });
 });

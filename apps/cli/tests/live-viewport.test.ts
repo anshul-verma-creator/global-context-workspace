@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrange, frame, freeSlot, MAX_ZOOM, MIN_ZOOM, zoomAt } from '../web/viewport.js';
+import { arrange, columnsFor, frame, freeColour, freeSlot, MAX_ZOOM, MIN_ZOOM, zoomAt } from '../web/viewport.js';
 
 const seen = (view: { x: number; y: number; zoom: number }, p: { x: number; y: number }): number[] => [p.x * view.zoom + view.x, p.y * view.zoom + view.y];
 
@@ -37,6 +37,23 @@ describe('frame', () => {
   it('centres one small box at its real size, and copes with none', () => {
     expect(frame([{ x: 100, y: 100, w: 200, h: 100 }], { w: 1000, h: 600 })).toEqual({ zoom: 1, x: 300, y: 150 });
     expect(frame([], { w: 1000, h: 600 }).zoom).toBe(1);
+  });
+});
+
+describe('columnsFor', () => {
+  it('stacks the projects in a narrow window', () => {
+    expect([420, 909, 1600].map(columnsFor)).toEqual([1, 2, 3]);
+  });
+});
+
+describe('freeColour', () => {
+  it('takes one that no project had before', () => {
+    expect(freeColour(8, [], [])).toBe(0);
+    // Colour 1 belongs to a project that has left and may come back.
+    expect(freeColour(8, [0], [0, 1])).toBe(2);
+  });
+  it('repeats only what is not on the canvas once all have been given', () => {
+    expect(freeColour(3, [0, 2], [0, 1, 1, 2])).toBe(1);
   });
 });
 

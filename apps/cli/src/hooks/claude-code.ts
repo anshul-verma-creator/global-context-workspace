@@ -3,10 +3,12 @@ import type { ClientProcess } from '../client-sessions.js';
 import { pluginOf } from '../plugin-name.js';
 import { recordPluginUse } from '../plugin-use.js';
 import { sessionSummary } from '../session-summary.js';
+import { recordShellChanges } from '../shell-changes.js';
 
 /**
  * Claude Code's hook contract, checked against https://code.claude.com/docs/en/hooks and
- * Claude Code 2.1.317: PreToolUse on 2026-12-22, SessionStart on 2026-12-23.
+ * Claude Code 2.1.317: PreToolUse on 2026-12-22, SessionStart on 2026-12-23,
+ * PostToolUse on 2026-12-24 with 2.1.355.
  */
 
 type Json = Record<string, unknown>;
@@ -67,6 +69,18 @@ export function toolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number): 
   );
   if (use !== undefined) recordPluginUse({ use, ...client(input, env), env, now });
   return '';
+}
+
+/** Holds the files a terminal command changed. Runs in the background after it; Claude reads the answer on its next turn. */
+export function shellChanges(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
+  const input = parse(rawInput);
+  const durationMs = input['duration_ms'];
+  if (typeof durationMs !== 'number') return '';
+  const who = client(input, env);
+  const command = (isRecord(input['tool_input']) ? text(input['tool_input']['command']) : undefined) ?? '';
+  const additionalContext = recordShellChanges({ cwd: text(input['cwd']) ?? who.projectDir, command, durationMs, ...who, env, now });
+  if (additionalContext === '') return '';
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: text(input['hook_event_name']) ?? 'PostToolUse', additionalContext } });
 }
 
 /** What to print when a session starts, whatever its `source`. Empty when there is nothing to tell it. */

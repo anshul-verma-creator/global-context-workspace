@@ -686,4 +686,63 @@ describe('startup', () => {
     expect(meta.rootPaths).toHaveLength(1);
     expect(fs.existsSync(path.join(path.dirname(metaPath), 'local.db'))).toBe(true);
   });
+
+  describe('started outside a project', () => {
+    let other: string;
+    let server: LocalMcpServer;
+    let opened: string[];
+    const call = async (name: string, args: Record<string, unknown>): Promise<string> => {
+      const { content } = (await raw(server, 'tools/call', { name, arguments: args })).result as { content: { text: string }[] };
+      return content[0]?.text ?? '';
+    };
+
+    beforeEach(async () => {
+      other = makeRepo();
+      opened = [];
+      server = new LocalMcpServer(
+        (clientName, projectDir) => {
+          opened.push(projectDir ?? '');
+          return openLocalAgentContext({ cwd: projectDir ?? home, env: { CONTEXT_HOME: home, CONTEXT_USER: 'eve' }, ...(clientName !== undefined ? { clientName } : {}) });
+        },
+        () => clock.now(),
+        true,
+      );
+      servers.push(server);
+      await raw(server, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'antigravity-client' } });
+    });
+
+    it('opens nothing until a call names its project, and says so', async () => {
+      const { tools } = (await raw(server, 'tools/list')).result as { tools: { inputSchema: { required?: string[]; properties: object } }[] };
+      expect(tools.every((tool) => tool.inputSchema.required?.includes('project') === true && 'project' in tool.inputSchema.properties)).toBe(true);
+      expect(await call('context_current', {})).toContain('project is required');
+      expect((await raw(server, 'resources/list')).result).toEqual({ resources: [] });
+      expect(opened).toEqual([]);
+    });
+
+    it('meets the other agents of the project it names, and keeps projects apart', async () => {
+      expect(await call('context_lease', { project: repo, action: 'acquire', resource: 'a.ts' })).toMatch(/^Lease acquired/);
+      expect(await call('context_lease', { project: other, action: 'acquire', resource: 'a.ts' })).toMatch(/^Lease acquired/);
+      const alice = await agentIn(repo, 'alice');
+      const { content } = (await raw(alice, 'tools/call', { name: 'context_lease', arguments: { action: 'acquire', resource: 'a.ts' } })).result as {
+        content: { text: string }[];
+      };
+      expect(content[0]?.text).toMatch(/^BLOCKED: antigravity \(eve\)/);
+    });
+
+    it('has one session for a repository, whichever of its folders is named', async () => {
+      const inside = path.join(repo, 'src');
+      fs.mkdirSync(inside, { recursive: true });
+      await call('context_current', { project: repo });
+      await call('context_current', { project: inside });
+      await call('context_current', { project: repo });
+      expect(opened).toEqual([repo]);
+    });
+
+    it('refuses a path that is not the folder of a project', async () => {
+      expect(await call('context_current', { project: 'src' })).toContain('must be an absolute path');
+      expect(await call('context_current', { project: path.join(repo, 'missing') })).toContain('not an existing folder');
+      expect(await call('context_current', { project: path.parse(repo).root })).toContain('not the folder of a project');
+      expect(opened).toEqual([]);
+    });
+  });
 });

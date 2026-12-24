@@ -3,7 +3,10 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 import { resourceKey } from '@context-workspace/shared';
+import { CapsulesStore } from '../src/capsules-store.js';
 import { LocalDb } from '../src/local-db.js';
+import { RepositoriesStore } from '../src/repositories-store.js';
+import { SessionsStore } from '../src/sessions-store.js';
 import {
   LeasesStore,
   LEASE_MIN_TTL_MS,
@@ -32,6 +35,38 @@ function req(over: Partial<LeaseRequest> = {}): LeaseRequest {
 }
 const sameKey = (r: LeaseRequest) => (others: LocalLease[]) =>
   others.filter((l) => l.resourceKey === resourceKey(r.resource));
+
+describe('LeasesStore and killed agents', () => {
+  function sessions(): { db: LocalDb; add: (id: string, serverProcess?: string) => void } {
+    const db = open();
+    new RepositoriesStore(db.db).create({ id: 'r1', workspaceId: 'w', rootPath: '/r', name: 'r' });
+    const capsule = new CapsulesStore(db.db).create({ repositoryId: 'r1', name: 'c' });
+    const add = (id: string, serverProcess?: string): void => {
+      new SessionsStore(db.db).create({ id, capsuleId: capsule.id, userId: 'u', deviceId: 'd', ...(serverProcess !== undefined ? { serverProcess } : {}) });
+    };
+    return { db, add };
+  }
+
+  it('frees the files of a session whose server has ended, and only those', () => {
+    const { db, add } = sessions();
+    add('killed', 'gone');
+    add('working', 'here');
+    add('older version');
+    const s = new LeasesStore(db.db, (server) => server === 'gone');
+    for (const [sessionId, resource] of [['killed', 'a'], ['killed', 'b'], ['working', 'c'], ['older version', 'd']] as const) {
+      // Granted while nobody looks whether the server is there.
+      new LeasesStore(db.db).acquire(req({ sessionId, resource }), () => []);
+    }
+    const mine = req({ sessionId: 'me', resource: 'a' });
+    expect(s.acquire(mine, sameKey(mine)).granted).toBe(true);
+    expect(s.listActive('r1', 1_000).map((l) => l.resource).sort()).toEqual(['a', 'c', 'd']);
+    for (const resource of ['c', 'd']) {
+      const held = req({ sessionId: 'me', resource });
+      expect(s.acquire(held, sameKey(held)).granted).toBe(false);
+    }
+    db.close();
+  });
+});
 
 describe('LeasesStore', () => {
   it('grants, then blocks another session on the same key', () => {

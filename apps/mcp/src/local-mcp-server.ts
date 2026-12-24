@@ -1,11 +1,21 @@
-import { PlaceholderManager, HandoffManager } from '@context-workspace/runtime';
+import fs from 'node:fs';
+import path from 'node:path';
+import { HandoffManager, PlaceholderManager, isProjectFolder, resolveRepoIdentity } from '@context-workspace/runtime';
 import { ValidationError, createLogger, nowMs } from '@context-workspace/shared';
 import { validateArgs } from './arg-validation.js';
 import { MCP_RESOURCES } from './legacy-cloud-mcp-server.js';
 import type { JsonRpcRequest, JsonRpcResponse } from './legacy-cloud-mcp-server.js';
 import type { LocalAgentContext } from './local-agent-context.js';
-import { LOCAL_SERVER_INSTRUCTIONS, LOCAL_TOOLS, canonicalToolName, negotiateProtocolVersion } from './tool-definitions.js';
+import {
+  LOCAL_SERVER_INSTRUCTIONS,
+  LOCAL_TOOLS,
+  PROJECT_INSTRUCTIONS,
+  canonicalToolName,
+  negotiateProtocolVersion,
+  withProject,
+} from './tool-definitions.js';
 import { TOOL_HANDLERS } from './tool-handlers.js';
+import type { ToolDef } from './tool-definitions.js';
 import type { ToolResult } from './tool-handlers.js';
 
 const log = createLogger({ component: 'local-mcp-server' });
@@ -24,19 +34,28 @@ function errorResponse(id: string | number | null, code: number, message: string
 }
 
 /**
- * Stdio MCP server bound to one repository and one agent session.
+ * Stdio MCP server for one agent.
  *
- * The agent context (database, identity, session) is opened lazily by
- * `initialize`, or by the first `tools/call` when a client skips it.
+ * Normally it is bound to the repository it was started in, with one session, opened by `initialize`
+ * or by the first `tools/call` when a client skips that. Some apps (Antigravity) start one server
+ * outside any project and use it for all of them: then every call names its project (`projectPerCall`),
+ * and each project gets a session when it is first named.
  */
 export class LocalMcpServer {
   private ctx: LocalAgentContext | undefined;
+  /** With `projectPerCall`: by the folder as it was named. Two folders of one repository share a context. */
+  private readonly projects = new Map<string, LocalAgentContext>();
+  private clientName: string | undefined;
   private closed = false;
+  private readonly tools: ToolDef[];
 
   constructor(
-    private readonly open: (clientName?: string) => LocalAgentContext,
+    private readonly open: (clientName?: string, projectDir?: string) => LocalAgentContext,
     private readonly now: () => number = nowMs,
-  ) {}
+    private readonly projectPerCall = false,
+  ) {
+    this.tools = projectPerCall ? LOCAL_TOOLS.map(withProject) : LOCAL_TOOLS;
+  }
 
   async handleRequest(req: JsonRpcRequest): Promise<JsonRpcResponse | null> {
     // Callers may hand over anything that parsed as a JSON object, so check the shape.
@@ -64,13 +83,13 @@ export class LocalMcpServer {
           return isNotification ? null : { jsonrpc: '2.0', id, result: {} };
 
         case 'tools/list':
-          return isNotification ? null : { jsonrpc: '2.0', id, result: { tools: LOCAL_TOOLS } };
+          return isNotification ? null : { jsonrpc: '2.0', id, result: { tools: this.tools } };
 
         case 'tools/call':
           return isNotification ? null : await this.callTool(id, params);
 
         case 'resources/list':
-          return isNotification ? null : { jsonrpc: '2.0', id, result: { resources: MCP_RESOURCES } };
+          return isNotification ? null : { jsonrpc: '2.0', id, result: { resources: this.projectPerCall ? [] : MCP_RESOURCES } };
 
         case 'resources/read':
           return isNotification ? null : await this.readResource(id, params);
@@ -114,17 +133,33 @@ export class LocalMcpServer {
     if (this.closed) return;
     this.closed = true;
     this.ctx?.close();
+    for (const ctx of new Set(this.projects.values())) ctx.close();
   }
 
-  private context(clientName?: string): LocalAgentContext {
-    this.ctx ??= this.open(clientName);
+  private context(): LocalAgentContext {
+    this.ctx ??= this.open(this.clientName);
     return this.ctx;
+  }
+
+  private contextOf(project: string): LocalAgentContext {
+    const known = this.projects.get(project);
+    if (known !== undefined) return known;
+    if (!path.isAbsolute(project)) throw new ValidationError('project must be an absolute path');
+    if (!(fs.statSync(project, { throwIfNoEntry: false })?.isDirectory() ?? false)) {
+      throw new ValidationError(`project is not an existing folder: ${project}`);
+    }
+    if (!isProjectFolder(project)) throw new ValidationError(`project is not the folder of a project: ${project}`);
+    const { repositoryId } = resolveRepoIdentity(project);
+    const ctx =
+      [...this.projects.values()].find((other) => other.repo.repositoryId === repositoryId) ?? this.open(this.clientName, project);
+    this.projects.set(project, ctx);
+    return ctx;
   }
 
   private initialize(id: string | number | null, params: Record<string, unknown>): JsonRpcResponse {
     const clientInfo = params['clientInfo'];
-    const clientName = isRecord(clientInfo) && typeof clientInfo['name'] === 'string' ? clientInfo['name'] : undefined;
-    this.context(clientName);
+    if (isRecord(clientInfo) && typeof clientInfo['name'] === 'string') this.clientName = clientInfo['name'];
+    if (!this.projectPerCall) this.context();
     return {
       jsonrpc: '2.0',
       id,
@@ -132,7 +167,7 @@ export class LocalMcpServer {
         protocolVersion: negotiateProtocolVersion(params['protocolVersion']),
         capabilities: { tools: {}, resources: {} },
         serverInfo: { name: 'global-context-workspace-mcp', version: '0.1.0' },
-        instructions: LOCAL_SERVER_INSTRUCTIONS,
+        instructions: this.projectPerCall ? `${LOCAL_SERVER_INSTRUCTIONS}\n${PROJECT_INSTRUCTIONS}` : LOCAL_SERVER_INSTRUCTIONS,
       },
     };
   }
@@ -149,7 +184,7 @@ export class LocalMcpServer {
       return errorResponse(id, -32602, 'Invalid params: tool "name" is required');
     }
     const canonical = canonicalToolName(name);
-    const tool = LOCAL_TOOLS.find((t) => t.name === canonical);
+    const tool = this.tools.find((t) => t.name === canonical);
     const handler = canonical !== undefined ? TOOL_HANDLERS[canonical] : undefined;
     if (tool === undefined || handler === undefined) {
       return errorResponse(id, -32601, `Tool not found: ${name}`);
@@ -160,14 +195,17 @@ export class LocalMcpServer {
       return this.toolResponse(id, `Invalid arguments: ${checked.errors.join('; ')}`, true, []);
     }
 
-    const ctx = this.context();
+    const { project, ...args } = checked.value;
+    let ctx: LocalAgentContext;
     let result: ToolResult;
     try {
+      ctx = typeof project === 'string' ? this.contextOf(project) : this.context();
       const now = this.now();
+      ctx.runtime.pluginUses.record(ctx.identity.sessionId, { name: 'context-workspace', kind: 'connector' }, now);
       // Before touching: a lease that lapsed while the agent was idle must be noticed, not revived silently.
       ctx.leaseWatch.check(now);
       ctx.runtime.leases.touchSession(ctx.repo.repositoryId, ctx.identity.sessionId, now);
-      result = await handler(ctx, checked.value, now);
+      result = await handler(ctx, args, now);
       ctx.leaseWatch.refresh(now);
     } catch (err) {
       if (err instanceof ValidationError) {
@@ -199,7 +237,7 @@ export class LocalMcpServer {
       return errorResponse(id, -32602, 'Invalid params: resource "uri" is required');
     }
     const known = MCP_RESOURCES.find((r) => r.uri === uri);
-    if (known === undefined) return errorResponse(id, -32602, `Resource not found: ${uri}`);
+    if (known === undefined || this.projectPerCall) return errorResponse(id, -32602, `Resource not found: ${uri}`);
 
     const ctx = this.context();
     const { repositoryId } = ctx.repo;

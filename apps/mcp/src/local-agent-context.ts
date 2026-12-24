@@ -6,6 +6,7 @@ import {
   nativeSessionId,
   openRepoStore,
   resolveAgentIdentity,
+  thisProcess,
 } from '@context-workspace/runtime';
 import type { AgentIdentity, ContextRuntime, RepoIdentity } from '@context-workspace/runtime';
 import { LeaseWatch } from './lease-watch.js';
@@ -64,6 +65,7 @@ export function openLocalAgentContext(input: {
       deviceId: provisional.deviceId,
       agentId: provisional.agentId,
       hostPid: process.ppid,
+      serverProcess: thisProcess(),
       ...(nativeId !== undefined ? { nativeSessionId: nativeId } : {}),
     });
     // The identity's session id must be the id of the session row.
@@ -95,7 +97,7 @@ export function openLocalAgentContext(input: {
         writer.write('session.ended', { kind: 'session.ended', reason: 'shutdown' });
         runtime.sessions.close(identity.sessionId);
       } catch (err) {
-        // Leases that could not be released expire on their own TTL; the runtime must still stop.
+        // Leases that could not be released end once this process has; the runtime must still stop.
         process.stderr.write(`[MCP] shutdown did not complete cleanly: ${String(err)}\n`);
       } finally {
         runtime.stop();

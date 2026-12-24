@@ -9,16 +9,20 @@
  * VS Code extensions, Antigravity IDE, etc.) that read MCP messages from stdout.
  */
 import readline from 'node:readline';
+import { isProjectFolder } from '@context-workspace/runtime';
 import { LocalMcpServer } from './local-mcp-server.js';
 import { openLocalAgentContext } from './local-agent-context.js';
 
 function main(): void {
-  const server = new LocalMcpServer((clientName) =>
-    openLocalAgentContext({
-      cwd: process.cwd(),
-      env: process.env,
-      ...(clientName !== undefined ? { clientName } : {}),
-    }),
+  const server = new LocalMcpServer(
+    (clientName, projectDir) =>
+      openLocalAgentContext({
+        cwd: projectDir ?? process.cwd(),
+        env: process.env,
+        ...(clientName !== undefined ? { clientName } : {}),
+      }),
+    undefined,
+    !isProjectFolder(process.cwd()),
   );
 
   // IMPORTANT: do NOT set `output` on readline — that would cause readline to

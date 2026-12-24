@@ -114,7 +114,7 @@ node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js live
 ```
 
 - Each project is a container with its name. It appears when an agent starts there and goes when the last one has left or is idle. VS Code connects once when it starts and again for each chat; the unused connection is not shown next to a used one.
-- An agent is idle after ten minutes without activity, even if its program still runs, and comes back at the next sign of it. One that still holds or plans something stays, because it can be in the way of others. Activity is a message to Claude Code, its answer, and the tool calls the hooks above see; a turn without any of these counts for half an hour. Of other agents only calls of the `context_*` tools are known.
+- An agent is idle after ten minutes without activity, even if its program still runs, and comes back at the next sign of it. One that still holds or plans something stays, because it can be in the way of others. Activity is a message to Claude Code or VS Code, its answer, and the tool calls the hooks see; a turn without any of these counts for half an hour. Of other agents only calls of the `context_*` tools are known.
 - Inside are the agents, and next to each one the files it is changing or holds, nothing else. A moving line means the file changed in the last 90 seconds. Red means another agent claims the same file.
 - Under an agent are the plugins, connectors and skills it used in the last ten minutes, bright for the last minute. Only Claude Code tells this, through the `tool-use` hook above; other agents show only `context-workspace`.
 - Drag the background, or hold the middle mouse button, to move around. Scroll to zoom. Home shows everything and `.` the selected project.
@@ -193,7 +193,21 @@ Put this in `.vscode/mcp.json` in the repository (or open "MCP: Open User Config
 }
 ```
 
-Documentation used: https://code.visualstudio.com/docs/agents/reference/mcp-configuration (checked 2026-11-28). That page says the "Local harness" is deprecated and will be removed in February 2027, and points newer setups to the Copilot harness, which uses an `mcpServers` format. If your VS Code build uses the Copilot harness, follow the linked page for the key name; the command and arguments stay the same.
+The agent of VS Code sees the names of these tools, but not the instructions that come with them, so by itself it rarely uses them. Run this once, from the main checkout, to have every edit checked in every folder:
+
+```sh
+node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js install-hooks --vscode
+```
+
+It writes `~/.copilot/hooks/context-workspace.json` (under `COPILOT_HOME` if you set it) and touches no other file. Start a new chat afterwards. Delete that file to undo it. From then on:
+
+- Before the agent changes files, an edit of a file that another agent holds is refused, and the agent is told who holds it. A patch for several files is refused as a whole. Otherwise the chat holds the files, as in Claude Code. Two chats in one window count as two agents.
+- A new chat is told that others may be at work here, what they are doing, and what the tools are for.
+- The live view knows when a chat is active.
+
+VS Code refuses every edit when such a hook fails. These are started so that they never report a failure: if Node, this checkout or the store is missing or broken, the edit goes ahead unchecked, without a message. Each edit, message and answer takes about half a second longer. Files changed by terminal commands are neither checked nor held, unlike in Claude Code. It works for the Copilot agent, not for the "Local", Claude or Codex choices in VS Code.
+
+Documentation used: https://code.visualstudio.com/docs/agent-customization/hooks and https://docs.github.com/en/copilot/reference/hooks-reference (checked 2026-12-24), and https://code.visualstudio.com/docs/agents/reference/mcp-configuration (checked 2026-11-28). The last page says the "Local harness" is deprecated and will be removed in February 2027, and points newer setups to the Copilot harness, which uses an `mcpServers` format. If your VS Code build uses the Copilot harness, follow the linked page for the key name; the command and arguments stay the same.
 
 ### Antigravity
 

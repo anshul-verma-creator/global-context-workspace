@@ -5,28 +5,14 @@ import { recordPluginUse } from '../plugin-use.js';
 import { sessionSummary } from '../session-summary.js';
 import { recordShellChanges } from '../shell-changes.js';
 import { recordTurn } from '../turn.js';
+import { isRecord, parse, text } from './input.js';
+import type { Json } from './input.js';
 
 /**
  * Claude Code's hook contract, checked against https://code.claude.com/docs/en/hooks and
  * Claude Code 2.1.317: PreToolUse on 2026-12-22, SessionStart on 2026-12-23,
  * PostToolUse, UserPromptSubmit and Stop on 2026-12-24.
  */
-
-type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown): string | undefined {
-  return typeof value === 'string' && value !== '' ? value : undefined;
-}
-
-function parse(rawInput: string): Json {
-  const input: unknown = JSON.parse(rawInput);
-  if (!isRecord(input)) throw new Error('the hook input is not a JSON object');
-  return input;
-}
 
 function client(input: Json, env: NodeJS.ProcessEnv): { projectDir: string; me: ClientProcess } {
   const nativeSessionId = text(input['session_id']);

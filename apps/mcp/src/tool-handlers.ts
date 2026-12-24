@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { HandoffManager, PlaceholderManager, leaseBlockers, resolveResource } from '@context-workspace/runtime';
 import type { ConflictAction, DetectedConflict, WriteResult } from '@context-workspace/runtime';
 import { LEASE_DEFAULT_TTL_MS } from '@context-workspace/database';
@@ -5,7 +7,7 @@ import type { LocalLease } from '@context-workspace/database';
 import type { ActiveConflict } from '@context-workspace/context-compiler';
 import type { ContextObject, ContextObjectType } from '@context-workspace/protocol';
 import { DEFAULT_FILTER_CONFIG, SecretFilter } from '@context-workspace/security';
-import { relateResources } from '@context-workspace/shared';
+import { parseResource, relateResources } from '@context-workspace/shared';
 import type { LocalAgentContext } from './local-agent-context.js';
 import { claimedResources } from './notices.js';
 
@@ -212,6 +214,18 @@ function filterReason(reason: string | undefined): string | undefined | typeof b
   return result.blocked ? blockedReason : result.redacted;
 }
 
+/** An agent that does not use these tools may have changed the file after this one read it. */
+const FRESH_MS = 10 * 60_000;
+
+function freshChange(ctx: LocalAgentContext, resource: string, now: number): string[] {
+  const file = path.join(ctx.repo.rootPath, parseResource(resource).path);
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  if (stat?.isFile() !== true || stat.mtimeMs > now || now - stat.mtimeMs > FRESH_MS) return [];
+  const seconds = Math.round((now - stat.mtimeMs) / 1000);
+  const ago = seconds < 120 ? `${String(seconds)} seconds` : `${String(Math.round(seconds / 60))} minutes`;
+  return [`This file changed ${ago} ago. If you read it before that, read it again before you edit it.`];
+}
+
 function acquireLease(ctx: LocalAgentContext, args: Record<string, unknown>, now: number): ToolResult {
   const rawResource = str(args, 'resource');
   if (rawResource === undefined || rawResource === '') {
@@ -264,7 +278,8 @@ function acquireLease(ctx: LocalAgentContext, args: Record<string, unknown>, now
   }
 
   const notes = conflictLines(found.filter((c) => c.action === 'warn' || c.action === 'allow'));
-  return { text: [`Lease acquired on '${lease.resource}' until ${iso(lease.expiresAt)}`, ...notes].join('\n') };
+  const fresh = attempt.renewed ? [] : freshChange(ctx, lease.resource, now);
+  return { text: [`Lease acquired on '${lease.resource}' until ${iso(lease.expiresAt)}`, ...fresh, ...notes].join('\n') };
 }
 
 function releaseLeases(ctx: LocalAgentContext, args: Record<string, unknown>, now: number): ToolResult {

@@ -59,6 +59,13 @@ function isInLinkedWorktree(cliPath: string): boolean {
   return fs.statSync(path.join(checkout, '.git'), { throwIfNoEntry: false })?.isFile() ?? false;
 }
 
+/** For hooks that cover every project: they would all run this copy, and nobody notices when it is gone. */
+export function requireMainCheckout(cliPath: string, option: string): void {
+  if (isInLinkedWorktree(cliPath)) {
+    throw new Error(`${cliPath} is in a git worktree, which may be removed; run ${option} from the main checkout`);
+  }
+}
+
 /** The Claude Code settings file that `install-hooks` with these options writes to. */
 export function hookSettingsFile(input: {
   options: string[];
@@ -69,15 +76,12 @@ export function hookSettingsFile(input: {
 }): string {
   const [option, ...rest] = input.options;
   if (rest.length > 0 || (option !== undefined && option !== '--local' && option !== '--user')) {
-    throw new Error('install-hooks takes nothing, --local or --user');
+    throw new Error('install-hooks takes nothing, --local, --user or --vscode');
   }
   if (option !== '--user') {
     return path.join(input.repoRoot(), '.claude', option === '--local' ? 'settings.local.json' : 'settings.json');
   }
-  // Every project would run this copy, and Claude Code lets an edit through when a hook's script is gone.
-  if (isInLinkedWorktree(input.cliPath)) {
-    throw new Error(`${input.cliPath} is in a git worktree, which may be removed; run --user from the main checkout`);
-  }
+  requireMainCheckout(input.cliPath, '--user');
   return path.join(input.env['CLAUDE_CONFIG_DIR'] ?? path.join(input.home, '.claude'), 'settings.json');
 }
 

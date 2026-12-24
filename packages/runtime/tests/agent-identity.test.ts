@@ -51,6 +51,13 @@ describe('nativeSessionId', () => {
     expect(nativeSessionId(undefined, env)).toBeUndefined();
   });
 
+  it('is the chat when the client is VS Code, and not for a client started from its terminal', () => {
+    const chat = { COPILOT_AGENT_SESSION_ID: 'chat-1', CLAUDE_CODE_SESSION_ID: 'abc' };
+    expect(nativeSessionId('vscode-agent-host', chat)).toBe('chat-1');
+    expect(nativeSessionId('claude-code', chat)).toBe('abc');
+    expect(nativeSessionId('cursor', chat)).toBeUndefined();
+  });
+
   it('is unknown when the variable is missing or empty', () => {
     expect(nativeSessionId('claude-code', {})).toBeUndefined();
     expect(nativeSessionId('claude-code', { CLAUDE_CODE_SESSION_ID: '' })).toBeUndefined();

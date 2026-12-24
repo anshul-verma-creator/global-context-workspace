@@ -23,6 +23,8 @@ export interface EditCheck {
   me: ClientProcess;
   env: NodeJS.ProcessEnv;
   now: number;
+  /** False only asks. */
+  hold?: boolean;
 }
 
 export type EditVerdict = { kind: 'pass' } | { kind: 'deny' | 'ask'; reason: string };
@@ -58,8 +60,8 @@ function verdictOf(conflicts: DetectedConflict[]): EditVerdict {
   return PASS;
 }
 
-/** Checks one file and, when nothing is in the way, holds it for this client's session. */
-export function checkInStore(store: RepoStore, resource: string, me: ClientProcess, now: number): EditVerdict {
+/** Checks one file and, when nothing is in the way and `hold` is not false, holds it for this client's session. */
+export function checkInStore(store: RepoStore, resource: string, me: ClientProcess, now: number, hold = true): EditVerdict {
   const { repo, runtime } = store;
   const mine = mySessions(store, me);
   const isMine = (claim: { sessionId: string }): boolean => mine.some((s) => s.id === claim.sessionId);
@@ -70,7 +72,7 @@ export function checkInStore(store: RepoStore, resource: string, me: ClientProce
   const verdict = evaluate();
   const session = mine[0];
   // Without a running MCP server there is no session to hold the file for, or to free it at the end.
-  if (verdict.kind !== 'pass' || session === undefined) return verdict;
+  if (verdict.kind !== 'pass' || session === undefined || !hold) return verdict;
 
   const identity = identityFromSession(session, repo.branch);
   const attempt = runtime.leases.acquire(
@@ -91,6 +93,7 @@ export function checkInStore(store: RepoStore, resource: string, me: ClientProce
   // Another agent took the file since the check above.
   if (!attempt.granted) return evaluate();
 
+  runtime.rawSessions.noteActivity(session.id, now);
   if (!attempt.renewed) {
     new ContextWriter(runtime, repo, identity, session.capsuleId).write('lease.acquired', {
       kind: 'lease',
@@ -103,7 +106,7 @@ export function checkInStore(store: RepoStore, resource: string, me: ClientProce
   return PASS;
 }
 
-/** May this client change this file now? When nothing is in the way, its session holds the file from here on. */
+/** May this client change this file now? When nothing is in the way, its session holds the file from here on, unless told not to. */
 export function checkEdit(input: EditCheck): EditVerdict {
   const { file, projectDir, me, env, now } = input;
   // The checkout the file is in, so that a file in a worktree has the same name as in the main checkout.
@@ -114,7 +117,7 @@ export function checkEdit(input: EditCheck): EditVerdict {
   const store = openExistingRepoStore(repo, env);
   if (store === undefined) return PASS;
   try {
-    return checkInStore(store, resource, me, now);
+    return checkInStore(store, resource, me, now, input.hold);
   } finally {
     store.runtime.db.close();
   }

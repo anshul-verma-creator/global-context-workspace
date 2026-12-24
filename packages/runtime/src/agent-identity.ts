@@ -80,7 +80,10 @@ export function identityFromSession(session: LocalSession, branch?: string): Age
 /**
  * The client's own id for this session, if it has one we can trust. Any program started from a
  * Claude Code shell inherits CLAUDE_CODE_SESSION_ID, so it only counts when the client is Claude Code.
+ * The same goes for VS Code, where every chat has an id of its own.
  */
 export function nativeSessionId(clientName: string | undefined, env: NodeJS.ProcessEnv): string | undefined {
-  return clientName === 'claude-code' ? nonEmpty(env['CLAUDE_CODE_SESSION_ID']) : undefined;
+  if (clientName === 'claude-code') return nonEmpty(env['CLAUDE_CODE_SESSION_ID']);
+  if (clientName === 'vscode-agent-host') return nonEmpty(env['COPILOT_AGENT_SESSION_ID']);
+  return undefined;
 }

@@ -1,0 +1,91 @@
+import path from 'node:path';
+import { openExistingRepoStore, resolveRepoIdentity } from '@context-workspace/runtime';
+import { mySessions } from '../client-sessions.js';
+import type { ClientProcess } from '../client-sessions.js';
+import { checkEdit } from '../edit-check.js';
+import type { EditVerdict } from '../edit-check.js';
+import { sessionSummary } from '../session-summary.js';
+import { recordTurn } from '../turn.js';
+import { isRecord, parse, text } from './input.js';
+import type { Json } from './input.js';
+
+/**
+ * The hook contract of the Copilot agent in VS Code, checked against
+ * https://docs.github.com/en/copilot/reference/hooks-reference and the agent of VS Code 1.151.1 on 2026-12-24.
+ */
+
+/** The tools that change files. */
+export const EDIT_TOOLS = ['apply_patch', 'create', 'edit', 'str_replace_editor'];
+
+/** VS Code does not pass on the instructions of an MCP server, and lists its tools by name only. */
+const HOW_IT_WORKS =
+  'Other AI agents may be working in this folder too. A file you edit is reserved for you automatically, and an edit of a ' +
+  'file another agent holds is refused. For the rest there are the context-workspace tools, which tool search finds: ' +
+  'record a decision others should follow with context_report_decision, and what you did and what is left with ' +
+  'context_handoff when you finish a larger task.';
+
+function client(input: Json, env: NodeJS.ProcessEnv): { projectDir: string; me: ClientProcess } {
+  const nativeSessionId = text(input['sessionId']);
+  return {
+    projectDir: text(env['COPILOT_PROJECT_DIR']) ?? text(input['cwd']) ?? process.cwd(),
+    // Every chat of a VS Code window runs in the same process, so only the id tells them apart.
+    me: nativeSessionId !== undefined ? { nativeSessionId } : {},
+  };
+}
+
+/** The files a tool call is about to change, as it names them. */
+export function editedFiles(toolArgs: unknown): string[] {
+  const patch = typeof toolArgs === 'string' ? toolArgs : isRecord(toolArgs) ? text(toolArgs['input']) ?? text(toolArgs['patch']) : undefined;
+  if (patch !== undefined) {
+    return [...patch.matchAll(/^\*\*\* (?:Add File|Delete File|Update File|Move to): (.+?)\s*$/gm)].flatMap((match) => match[1] ?? []);
+  }
+  if (!isRecord(toolArgs) || toolArgs['command'] === 'view') return [];
+  const file = text(toolArgs['path']) ?? text(toolArgs['file_path']);
+  return file === undefined ? [] : [file];
+}
+
+function worst(verdicts: EditVerdict[]): Exclude<EditVerdict, { kind: 'pass' }> | undefined {
+  const refused = verdicts.filter((verdict) => verdict.kind !== 'pass');
+  return refused.find((verdict) => verdict.kind === 'deny') ?? refused[0];
+}
+
+/** What to print for one edit. Empty means no opinion, so VS Code asks for permission as usual. */
+export function preToolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
+  const input = parse(rawInput);
+  if (!EDIT_TOOLS.includes(text(input['toolName']) ?? '')) return '';
+  const who = client(input, env);
+  const files = editedFiles(input['toolArgs']).map((file) => path.resolve(text(input['cwd']) ?? who.projectDir, file));
+  const check = (hold: boolean): ReturnType<typeof worst> => worst(files.map((file) => checkEdit({ file, ...who, env, now, hold })));
+
+  // One patch may change several files. It is refused as a whole, so then none of them is held.
+  const refused = check(false) ?? check(true);
+  return refused === undefined ? '' : JSON.stringify({ permissionDecision: refused.kind, permissionDecisionReason: refused.reason });
+}
+
+function isConnected({ projectDir, me }: { projectDir: string; me: ClientProcess }, env: NodeJS.ProcessEnv): boolean {
+  const store = openExistingRepoStore(resolveRepoIdentity(projectDir, env), env);
+  if (store === undefined) return false;
+  try {
+    return mySessions(store, me).length > 0;
+  } finally {
+    store.runtime.db.close();
+  }
+}
+
+/** What a chat is told with its first message. */
+export async function sessionStart(rawInput: string, env: NodeJS.ProcessEnv, now: number): Promise<string> {
+  const who = client(parse(rawInput), env);
+  const summary = await sessionSummary({ ...who, env, now });
+  const additionalContext = [...(isConnected(who, env) ? [HOW_IT_WORKS] : []), ...(summary !== '' ? [summary] : [])].join('\n\n');
+  return additionalContext === '' ? '' : JSON.stringify({ additionalContext });
+}
+
+export function turnStarted(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
+  recordTurn({ turn: 'started', ...client(parse(rawInput), env), env, now });
+  return '';
+}
+
+export function turnEnded(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
+  recordTurn({ turn: 'ended', ...client(parse(rawInput), env), env, now });
+  return '';
+}

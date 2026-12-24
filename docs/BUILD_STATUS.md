@@ -76,6 +76,27 @@ Tests: 68 in `apps/cli`, 109 in `packages/runtime`, 122 passed and 4 skipped in 
 
 Later the same day, with idle agents left out of the live view: 70 tests in `apps/cli`, 55 in `packages/database` and 103 passed, 13 skipped in `packages/e2e-tests`, every other count unchanged, so 668 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
 
+### 2026-12-24, agents that are not told to use the tools
+
+Antigravity 2.0.11 and VS Code 1.151.1 (Copilot agent, MAI Code 2 Flash) changed the same three files of a small web page at the same time, with prompts that did not mention this project. Antigravity announced a plan, took the leases, wrote a handoff and released them unasked. VS Code never called a tool: its session log shows only the tool names, behind tool search, and nothing of the server's instructions. It changed the files after Antigravity had read them and before Antigravity took the leases. Nothing was lost, because Antigravity noticed in time. Two changes follow from it:
+
+- `install-hooks --vscode` checks every edit of the VS Code agent, holds the files, and tells a new chat about the others.
+- `context_lease` says so when the file it hands out changed in the last ten minutes.
+
+Checked with the agent program of VS Code 1.151.1 (`copilot-runtime.exe`) and a scripted model on this computer, with a temporary `COPILOT_HOME` and `CONTEXT_HOME`:
+
+| Case | Result |
+|---|---|
+| Another agent holds `index.html`; the chat edits it, then two free files | First refused and unchanged, the others changed and held |
+| A second chat edits a file the first one holds | Refused |
+| A patch for two files, one of them held by another chat | Refused as a whole, neither changed |
+| A hook started without a shell whose script is missing | Every edit refused, which is why ours start through one |
+| Our way of starting it, with the script or Node missing | Every edit goes ahead |
+
+Not yet checked: these hooks inside the VS Code window with a real model, and on macOS or Linux with the real agent program.
+
+Tests: 76 in `apps/cli`, 110 in `packages/runtime`, 123 passed and 4 skipped in `apps/mcp`, 109 passed and 13 skipped in `packages/e2e-tests`, every other count unchanged, so 682 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
+
 ### 2026-12-22, with the edit hook
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. Output, verbatim (ANSI colour codes removed):

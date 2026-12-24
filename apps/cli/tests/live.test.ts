@@ -76,10 +76,10 @@ describe('liveState', () => {
     expect(shown().sort()).toEqual([start, elsewhere].sort());
 
     const chat = agent(store, 'alice', process.pid).identity.sessionId;
-    store.runtime.pluginUses.record(chat, { name: 'context-workspace', kind: 'connector' }, now);
+    store.runtime.rawSessions.noteActivity(chat, now);
     expect(shown().sort()).toEqual([chat, elsewhere].sort());
 
-    store.runtime.pluginUses.record(start, { name: 'context-workspace', kind: 'connector' }, now);
+    store.runtime.rawSessions.noteActivity(start, now);
     expect(shown().sort()).toEqual([start, chat, elsewhere].sort());
     store.runtime.db.close();
   });

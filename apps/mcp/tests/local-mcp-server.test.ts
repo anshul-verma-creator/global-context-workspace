@@ -143,6 +143,24 @@ describe('leases', () => {
     expect(r.text).toMatch(/^BLOCKED: alice-agent/);
   });
 
+  it('tells the new holder of a file that it changed a moment ago, but not later or on renewal', async () => {
+    const changed = (secondsAgo: number): void => {
+      const at = new Date(clock.now() - secondsAgo * 1000);
+      fs.writeFileSync(path.join(repo, 'a.ts'), 'x');
+      fs.utimesSync(path.join(repo, 'a.ts'), at, at);
+    };
+    const acquire = async (): Promise<string> => (await call(a, 'context_lease', { action: 'acquire', resource: 'a.ts' })).text;
+    changed(36);
+    expect(await acquire()).toMatch(/^Lease acquired on 'a\.ts'.*\nThis file changed 36 seconds ago\. If you read it before that, read it again/);
+    expect(await acquire()).not.toContain('changed');
+    await call(a, 'context_lease', { action: 'release' });
+    changed(5 * 60);
+    expect(await acquire()).toContain('changed 5 minutes ago');
+    await call(a, 'context_lease', { action: 'release' });
+    changed(11 * 60);
+    expect(await acquire()).not.toContain('changed');
+  });
+
   it('B is blocked on a file A leased (regression S1.10)', async () => {
     expect((await call(a, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts' })).text).toMatch(
       /^Lease acquired on 'src\/payment\/retry.ts' until \d{4}-/,

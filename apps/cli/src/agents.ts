@@ -10,7 +10,7 @@ const BOOT_SLACK_MS = 60_000;
  * A killed agent never closed its session, so this asks whether its client and its server are still there. The
  * process numbers from before the computer last started belong to other programs by now.
  *
- * VS Code connects once when it starts and again for every chat. A connection that never called a tool is left out
+ * VS Code connects once when it starts and again for every chat. A connection that never did anything is left out
  * when the same program has another one here.
  */
 export function runningSessions(runtime: ContextRuntime, repositoryId: string): LocalSession[] {
@@ -19,7 +19,7 @@ export function runningSessions(runtime: ContextRuntime, repositoryId: string): 
     .listOpen(repositoryId)
     .filter((session) => session.startedAt > booted && session.hostPid !== undefined && isRunning(session.hostPid))
     .filter((session) => session.serverProcess === undefined || !hasEnded(session.serverProcess));
-  const used = new Set(running.filter((session) => runtime.pluginUses.listSince(session.id, 0).length > 0));
+  const used = new Set(running.filter((session) => session.activeUntil !== undefined));
   const before = (a: LocalSession, b: LocalSession): boolean => a.startedAt < b.startedAt || (a.startedAt === b.startedAt && a.id < b.id);
   return running.filter(
     (session) =>

@@ -14,7 +14,7 @@ export interface CliResult {
 export function runContextCli(args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; stdin?: string }): Promise<CliResult> {
   return new Promise((resolve, reject) => {
     const env: NodeJS.ProcessEnv = { ...process.env };
-    for (const key of Object.keys(env)) if (/^(CLAUDE|CONTEXT_|LOG_LEVEL)/.test(key)) delete env[key];
+    for (const key of Object.keys(env)) if (/^(CLAUDE|COPILOT|CONTEXT_|LOG_LEVEL)/.test(key)) delete env[key];
     const child = spawn(process.execPath, [CONTEXT_CLI, ...args], {
       cwd: opts.cwd,
       windowsHide: true,

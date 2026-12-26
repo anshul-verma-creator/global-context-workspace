@@ -148,7 +148,15 @@ const reportIntent: ToolHandler = (ctx, args, now) => {
 const reportDecision: ToolHandler = (ctx, args) => {
   const resources = resourcePaths(ctx, strings(args, 'resources'));
   const rationale = str(args, 'rationale');
-  const supersedesId = str(args, 'supersedesId');
+  const replacedId = str(args, 'supersedesId')?.trim() ?? '';
+  const replaced = replacedId === '' ? undefined : ownObject(ctx, replacedId);
+  // Recorded anyway, the old decision would stay in force next to the new one, and nobody would notice.
+  if (replacedId !== '' && replaced?.content.kind !== 'decision') {
+    return {
+      isError: true,
+      text: `Not recorded: there is no decision [${oneLine(replacedId, 100)}] to replace. Pass the id a decision is listed with, or leave supersedesId out.`,
+    };
+  }
   const requiresConfirmation = args['requiresConfirmation'];
   const write = stored(
     ctx.writer.write('decision.declared', {
@@ -156,12 +164,13 @@ const reportDecision: ToolHandler = (ctx, args) => {
       description: str(args, 'decision') ?? '',
       ...(rationale !== undefined ? { rationale } : {}),
       ...(resources.length > 0 ? { resources } : {}),
-      ...(supersedesId !== undefined ? { supersedesId } : {}),
+      ...(replaced !== undefined ? { supersedesId: replaced.id } : {}),
       ...(typeof requiresConfirmation === 'boolean' ? { requiresConfirmation } : {}),
     }),
   );
   if (isFailure(write)) return write;
-  return { text: `Decision recorded [${createdId(write)}]${redactionNote(write)}` };
+  const replaces = replaced?.content.kind === 'decision' ? `\nIt replaces [${replaced.id}]: ${oneLine(replaced.content.description, 200)}` : '';
+  return { text: `Decision recorded [${createdId(write)}]${redactionNote(write)}${replaces}` };
 };
 
 const reportQuestion: ToolHandler = (ctx, args) => {
@@ -526,17 +535,23 @@ const search: ToolHandler = (ctx, args) => {
   };
 };
 
+/** The shared context names every object by the first eight characters of its id, in brackets. */
+const SHOWN_ID = /^\[?([0-9a-f-]{8,})\]?$/i;
+
 /** An object of this repository, or undefined: other repositories' objects are not revealed. */
 function ownObject(ctx: LocalAgentContext, id: string): ContextObject | undefined {
-  const obj = ctx.runtime.objects.getById(id);
-  return obj?.repositoryId === ctx.repo.repositoryId ? obj : undefined;
+  const { repositoryId } = ctx.repo;
+  const exact = ctx.runtime.objects.getById(id);
+  if (exact !== undefined) return exact.repositoryId === repositoryId ? exact : undefined;
+  const shown = SHOWN_ID.exec(id.trim())?.[1];
+  return shown === undefined ? undefined : ctx.runtime.objects.findByIdStart(repositoryId, shown.toLowerCase());
 }
 
 const get: ToolHandler = (ctx, args) => {
   const id = str(args, 'id') ?? '';
   const obj = ownObject(ctx, id);
   if (obj === undefined) return { isError: true, text: `Context object not found: ${id}` };
-  return { text: JSON.stringify({ ...obj, relations: ctx.runtime.relations.listAll(id) }, null, 2) };
+  return { text: JSON.stringify({ ...obj, relations: ctx.runtime.relations.listAll(obj.id) }, null, 2) };
 };
 
 // ---------------------------------------------------------------- handoff and resolve
@@ -667,12 +682,12 @@ const resolve: ToolHandler = (ctx, args, now) => {
   const write = stored(
     ctx.writer.write('context.resolved', {
       kind: 'context.resolved',
-      objectId: id,
+      objectId: obj.id,
       ...(resolution !== undefined ? { resolution } : {}),
     }),
   );
   if (isFailure(write)) return write;
-  return { text: `Resolved [${id}]${redactionNote(write)}` };
+  return { text: `Resolved [${obj.id}]${redactionNote(write)}` };
 };
 
 /** Keyed by canonical tool name. */

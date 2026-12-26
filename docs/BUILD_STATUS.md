@@ -152,6 +152,8 @@ Tests: 89 in `apps/cli`, 61 in `packages/database`, 164 in `packages/runtime`, 1
 
 Later, on 2026-12-27: the first field test of this with `agy --hub` failed. Antigravity had been started in one project and was working in another, and the server answered for the first one. The server now asks Antigravity for its project with every call, wherever it was started. 1 more test in `apps/mcp` (139 passed, 4 skipped); `packages/e2e-tests` unchanged (119 passed, 13 skipped). One other test of `apps/mcp` failed once while three suites ran side by side and passed in ten later runs; the reason was not found.
 
+Second try of the same field test: OpenCode was closed midway, and Antigravity, told only to continue the unfinished work, finished it from its plan and files, kept them, and closed it. The next test, a changed decision, showed that the old decision stayed in force: the shared context names objects by the first eight characters of their id, the agent replaced the decision by that, and the server accepted only the full id and said nothing. The start of an id now does in `context_report_decision`, `context_get` and `context_resolve`, and a decision that is to replace an unknown one is refused. 1 more test in `apps/mcp` (140 passed, 4 skipped).
+
 ### 2026-12-22, with the edit hook
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. Output, verbatim (ANSI colour codes removed):

@@ -148,6 +148,14 @@ export class ContextObjectsStore {
     return row !== undefined ? rowToObject(row) : undefined;
   }
 
+  /** The object of the repository whose id starts like this. Undefined when there is none, or more than one. */
+  findByIdStart(repositoryId: string, start: string): ContextObject | undefined {
+    const rows = this.db
+      .prepare<[string, number, string], ContextObjectRow>('SELECT * FROM context_objects WHERE repository_id = ? AND substr(id, 1, ?) = ? LIMIT 2')
+      .all(repositoryId, start.length, start);
+    return rows.length === 1 && rows[0] !== undefined ? rowToObject(rows[0]) : undefined;
+  }
+
   requireById(id: string): ContextObject {
     const obj = this.getById(id);
     if (obj === undefined) {

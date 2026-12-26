@@ -115,7 +115,7 @@ export const LOCAL_TOOLS: ToolDef[] = [
         decision: { type: 'string', minLength: 1, maxLength: 2000, description: 'The decision statement' },
         rationale: { type: 'string', maxLength: 4000, description: 'Why this decision was made' },
         resources: { type: 'array', items: { type: 'string', maxLength: 500 }, maxItems: 50, description: 'Files this decision applies to' },
-        supersedesId: { type: 'string', maxLength: 100, description: 'ID of an earlier decision this supersedes' },
+        supersedesId: { type: 'string', maxLength: 100, description: 'ID of the earlier decision this replaces, as it is listed' },
         requiresConfirmation: {
           type: 'boolean',
           description: 'Whether the developer should confirm this decision before it takes effect',

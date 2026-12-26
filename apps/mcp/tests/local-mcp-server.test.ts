@@ -502,6 +502,13 @@ describe('writes and reads', () => {
     const got = JSON.parse((await call(b, 'context_get', { id })).text) as { id: string; status: string; relations: unknown[] };
     expect(got).toMatchObject({ id, status: 'superseded' });
     expect(got.relations).toHaveLength(1);
+    // Agents see only the first eight characters of an id in the shared context, so those must do.
+    const third = await call(b, 'context_report_decision', { decision: 'third take', supersedesId: `[${idOf((await call(b, 'context_report_decision', { decision: 'other matter' })).text).slice(0, 8)}]` });
+    expect(third.text).toMatch(/^Decision recorded \[[^\]]+\]\nIt replaces \[[^\]]+\]: other matter$/);
+    const current = (await call(a, 'context_current', {})).text;
+    expect(current).toContain('third take');
+    expect(current).not.toContain('other matter');
+    expect(JSON.parse((await call(b, 'context_get', { id: id.slice(0, 8) })).text)).toMatchObject({ id, status: 'superseded', relations: got.relations });
     expect(await call(b, 'context_get', { id: 'missing' })).toMatchObject({
       isError: true,
       text: 'Context object not found: missing',
@@ -618,6 +625,18 @@ describe('handoff and resolve', () => {
 });
 
 describe('unfinished work', () => {
+  it('records nothing that is to replace an unknown or another kind of object, and resolves by the start of an id', async () => {
+    const intent = idOf((await call(a, 'context_report_intent', { intent: 'tidy up' })).text);
+    expect(await call(a, 'context_report_decision', { decision: 'new rule', supersedesId: 'deadbeef' })).toMatchObject({
+      isError: true,
+      text: 'Not recorded: there is no decision [deadbeef] to replace. Pass the id a decision is listed with, or leave supersedesId out.',
+    });
+    expect((await call(a, 'context_report_decision', { decision: 'new rule', supersedesId: intent })).text).toMatch(/^Not recorded: there is no decision/);
+    expect((await call(b, 'context_search', { query: 'rule' })).text).not.toContain('new rule');
+    expect((await call(a, 'context_resolve', { id: intent.slice(0, 8) })).text).toBe(`Resolved [${intent}]`);
+    expect((await call(a, 'context_resolve', { id: '%' })).text).toMatch(/^Cannot resolve \[%\]: /);
+  });
+
   const idIn = (text: string): string => /context_resolve with id (\S+)/.exec(text)?.[1] ?? '';
   const TASK = 'Build the posting logic for returns';
   /** alice plans, writes a part and is closed in the middle of it. */

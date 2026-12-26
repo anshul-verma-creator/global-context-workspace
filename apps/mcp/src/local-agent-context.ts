@@ -66,6 +66,7 @@ export function openLocalAgentContext(input: {
       agentId: provisional.agentId,
       hostPid: process.ppid,
       serverProcess: thisProcess(),
+      folder: repo.rootPath,
       ...(nativeId !== undefined ? { nativeSessionId: nativeId } : {}),
     });
     // The identity's session id must be the id of the session row.

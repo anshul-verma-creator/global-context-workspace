@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { HandoffManager, PlaceholderManager, leaseBlockers, resolveResource } from '@context-workspace/runtime';
+import { HandoffManager, PlaceholderManager, describeOthers, leaseBlockers, resolveResource, taskOf } from '@context-workspace/runtime';
 import type { ConflictAction, DetectedConflict, WriteResult } from '@context-workspace/runtime';
 import { LEASE_DEFAULT_TTL_MS } from '@context-workspace/database';
 import type { LocalLease } from '@context-workspace/database';
@@ -101,6 +101,10 @@ const reportIntent: ToolHandler = (ctx, args, now) => {
     }),
   );
   if (isFailure(write)) return write;
+  const task = taskOf(description);
+  if (task !== undefined && ctx.runtime.rawSessions.getById(ctx.identity.sessionId)?.task === undefined) {
+    ctx.runtime.rawSessions.setTask(ctx.identity.sessionId, task, now);
+  }
 
   const lines = [
     `Intent recorded [${createdId(write)}]`,
@@ -366,6 +370,32 @@ const conflictsTool: ToolHandler = (ctx, args, now) => {
   };
 };
 
+/** Some clients show the instructions of a server to nobody, so the first answer an agent gets has the essentials. */
+const WORKING_TOGETHER = [
+  'How to work with them:',
+  '- Never make a second version of something another agent is building. Use its code, or work on your other parts until it is there.',
+  '- Before you edit a file, call context_lease (action acquire). BLOCKED means: do not edit that file.',
+  '- Announce the files you will change with context_report_intent, and what others need to know, such as names and types, with context_report_decision.',
+  '- When you are done, call context_handoff.',
+];
+/** Below this there is room for the shared context only. */
+const ROOM_FOR_RULES = 1000;
+
+/** Who else is at work, on what, and how to work with them. */
+function atWork(ctx: LocalAgentContext, task: string | undefined, now: number): string {
+  const { repositoryId, rootPath } = ctx.repo;
+  const others = describeOthers(ctx.runtime, { repositoryId, mine: [ctx.identity.sessionId], folder: rootPath, now });
+  ctx.notices.tasksShown(now);
+  return [
+    `You are ${ctx.identity.label}.`,
+    ...(others.length > 0
+      ? ['Other agents at work on this project now:', ...others]
+      : ['No other agent is at work on this project now. One may start at any time: later answers will tell you.']),
+    ...(task !== undefined ? [`They are told that you are working on: ${task}`] : []),
+    ...WORKING_TOGETHER,
+  ].join('\n');
+}
+
 const current: ToolHandler = async (ctx, args, now) => {
   const { repositoryId } = ctx.repo;
   const sessionId = ctx.identity.sessionId;
@@ -373,6 +403,11 @@ const current: ToolHandler = async (ctx, args, now) => {
   const resource = rawResource !== undefined && rawResource !== '' ? resourcePath(ctx, rawResource) : undefined;
   const task = str(args, 'task');
   const tokenBudget = num(args, 'tokenBudget') ?? 2000;
+
+  const announced = taskOf(task ?? '');
+  if (announced !== undefined) ctx.runtime.rawSessions.setTask(sessionId, announced, now);
+  const head = tokenBudget < ROOM_FOR_RULES ? '' : `${atWork(ctx, announced, now)}\n\n`;
+  const room = tokenBudget - Math.ceil(head.length / 4);
 
   const mine = claimedResources(ctx.conflicts, repositoryId, sessionId, now);
   const evaluated = ctx.conflicts.evaluate(
@@ -407,13 +442,14 @@ const current: ToolHandler = async (ctx, args, now) => {
       repositoryId,
       capsuleId: ctx.capsuleId,
       now,
-      maxTokens: tokenBudget,
+      maxTokens: room,
       ...(task !== undefined ? { task } : {}),
       ...(resource !== undefined ? { resources: [resource] } : {}),
     },
-    { maxTokens: tokenBudget, conflicts, required },
+    { maxTokens: room, conflicts, required },
   );
-  return { text: compiled.serialized };
+  const empty = compiled.includedObjectIds.length === 0 && compiled.omittedCount === 0 && conflicts.length === 0;
+  return { text: `${head}${empty ? 'Nothing is recorded about this project yet.' : compiled.serialized}` };
 };
 
 const search: ToolHandler = (ctx, args) => {

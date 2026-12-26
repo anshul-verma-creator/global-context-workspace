@@ -1,7 +1,6 @@
-import { ConflictEngine, identityFromSession } from '@context-workspace/runtime';
+import { ConflictEngine, identityFromSession, runningSessions } from '@context-workspace/runtime';
 import type { ContextRuntime } from '@context-workspace/runtime';
 import type { PluginUse } from '@context-workspace/database';
-import { runningSessions } from '../agents.js';
 
 /** A plugin that was not used for longer than this is no longer shown. */
 const PLUGIN_SHOWN_MS = 10 * 60_000;
@@ -13,6 +12,8 @@ export interface LiveAgent {
   /** False when its client was killed and it still holds something. */
   running: boolean;
   since?: number;
+  /** What it was asked to do. */
+  task?: string;
   /** Plugins, connectors and skills it used lately, newest first. */
   plugins: PluginUse[];
 }
@@ -54,6 +55,7 @@ export function liveState({ repositoryId, runtime }: { repositoryId: string; run
       label: identityFromSession(session).label,
       running: true,
       since: session.startedAt,
+      ...(session.task !== undefined ? { task: session.task } : {}),
       plugins: runtime.pluginUses.listSince(session.id, now - PLUGIN_SHOWN_MS),
     });
   }

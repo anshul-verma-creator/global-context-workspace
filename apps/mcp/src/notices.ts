@@ -1,14 +1,11 @@
+import { objectNews, taskNews } from '@context-workspace/runtime';
 import type { ConflictEngine, ContextRuntime } from '@context-workspace/runtime';
 import type { AgentIdentity, RepoIdentity } from '@context-workspace/runtime';
-import type { ContextObject, ContextObjectType } from '@context-workspace/protocol';
 import { oneLine } from '@context-workspace/shared';
 
 const MAX_LINES = 6;
 const MAX_LINE_LENGTH = 160;
 const MAX_TEXT_LENGTH = 100;
-const NOTICE_TYPES: ContextObjectType[] = ['DECISION', 'CONSTRAINT', 'HANDOFF', 'PLACEHOLDER'];
-/** Only objects that are still in force are news. */
-const LIVE_STATUSES: ContextObject['status'][] = ['active', 'candidate', 'confirmed'];
 
 /** The resources this session claims: its active leases and its live intents. */
 export function claimedResources(
@@ -21,28 +18,17 @@ export function claimedResources(
   return [...new Set(mine.map((claim) => claim.resource))];
 }
 
-function objectText(obj: ContextObject): string {
-  const { content } = obj;
-  switch (content.kind) {
-    case 'decision':
-    case 'constraint':
-    case 'placeholder':
-      return content.description;
-    case 'handoff':
-      return content.summary;
-    default:
-      return '';
-  }
-}
-
 /**
  * What changed since this agent last looked: conflicts on what it has claimed,
- * and decisions, constraints, handoffs and placeholders written by other sessions.
+ * and plans, decisions, constraints, handoffs and placeholders written by other sessions. A plan is news even
+ * when it names none of my files: two agents that start together may be building the same thing.
  */
 export class NoticeBoard {
   private cursor: number;
   private readonly reportedConflicts = new Set<string>();
   private readonly reportedObjects = new Set<string>();
+  /** Per session: the task of it that this agent knows. */
+  private readonly knownTasks = new Map<string, string>();
 
   constructor(
     private readonly runtime: ContextRuntime,
@@ -54,6 +40,17 @@ export class NoticeBoard {
     this.cursor = startedAt;
   }
 
+  private newTasks(now: number): ReturnType<typeof taskNews> {
+    return taskNews(this.runtime, { repositoryId: this.repo.repositoryId, mine: [this.identity.sessionId], now }).filter(
+      ({ sessionId, task }) => this.knownTasks.get(sessionId) !== task,
+    );
+  }
+
+  /** The agent has just been told what the others are working on. */
+  tasksShown(now: number): void {
+    for (const { sessionId, task } of this.newTasks(now)) this.knownTasks.set(sessionId, task);
+  }
+
   /** Each line is at most 160 characters, at most 6 lines in all, conflicts first. Advances the cursor. */
   collect(now: number): string[] {
     const since = this.cursor;
@@ -63,6 +60,8 @@ export class NoticeBoard {
 
     const mine = claimedResources(this.conflicts, this.repo.repositoryId, this.identity.sessionId, now);
     for (const conflict of this.conflicts.evaluate(this.repo.repositoryId, this.identity.sessionId, mine, now)) {
+      // This line says what the plan is, so it is not told again as news below.
+      if (conflict.claim.kind === 'intent') this.reportedObjects.add(conflict.claim.id);
       const key = `${conflict.claim.id}|${conflict.myResource}`;
       if (this.reportedConflicts.has(key)) continue;
       lines.push({
@@ -71,24 +70,16 @@ export class NoticeBoard {
       });
     }
 
+    for (const { sessionId, task, text } of this.newTasks(now)) {
+      lines.push({ text: oneLine(text, MAX_LINE_LENGTH), commit: () => this.knownTasks.set(sessionId, task) });
+    }
+
     // The boundary is inclusive and dedupe is by id, so an object written in the same
     // millisecond as the previous collect is neither missed nor reported twice.
-    const recent = this.runtime.objects.list({
-      repositoryId: this.repo.repositoryId,
-      types: NOTICE_TYPES,
-      statuses: LIVE_STATUSES,
-      updatedAfter: since - 1,
-      limit: 50,
-    });
-    for (const obj of recent) {
-      if (obj.provenance.sessionId === this.identity.sessionId) continue;
-      if (this.reportedObjects.has(obj.id)) continue;
-      const label = obj.provenance.description ?? 'unknown agent';
-      const text = `NEW ${obj.type} [${obj.id.slice(0, 8)}] by ${label}: ${oneLine(objectText(obj), MAX_TEXT_LENGTH)}`;
-      lines.push({
-        text: oneLine(text, MAX_LINE_LENGTH),
-        commit: () => this.reportedObjects.add(obj.id),
-      });
+    const mineOnly = [this.identity.sessionId];
+    for (const { id, text } of objectNews(this.runtime, { repositoryId: this.repo.repositoryId, mine: mineOnly, since, maxText: MAX_TEXT_LENGTH })) {
+      if (this.reportedObjects.has(id)) continue;
+      lines.push({ text: oneLine(text, MAX_LINE_LENGTH), commit: () => this.reportedObjects.add(id) });
     }
 
     const reported = lines.slice(0, MAX_LINES);

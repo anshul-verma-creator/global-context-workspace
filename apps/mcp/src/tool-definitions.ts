@@ -264,6 +264,7 @@ export const LOCAL_SERVER_INSTRUCTIONS = `When working on a repository connected
 - When introducing temporary stubs, mocks, or placeholders, report them with context_report_placeholder, and mark them done with context_resolve once they no longer apply.
 - Edit a shared file only while you hold its lease: call context_lease (action acquire) first, every time, even if you held it earlier in the session.
 - When completing a milestone, session, or significant task, record progress and next steps with context_handoff. This releases your leases.
+- When a result or a notice shows that another agent plans, decided or is changing something your task needs, build on its work: do not make a second version of it. Work on your other parts first, then check again.
 - If a tool result starts with BLOCKED:, do not edit that file. If it starts with CONFIRM:, ask the developer first before continuing.
 These tools provide project memory across sessions and agents. Do not wait for the developer to explicitly say "use MCP" to call them.`;
 

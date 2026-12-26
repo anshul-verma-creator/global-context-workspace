@@ -429,6 +429,20 @@ describe('context_current', () => {
     expect(t).toContain('by: alice-agent (alice)');
   });
 
+  it('says who is at work and on what, and tells the others about the task it was given', async () => {
+    const alone = (await call(a, 'context_current', { task: 'Build the posting logic for returns' })).text;
+    expect(alone).toMatch(/- bob-agent \(bob\) #.{4}: has not said what it is working on\n/);
+    expect(alone).toContain('Nothing is recorded about this project yet.');
+    const r = await call(b, 'context_current', {});
+    expect(r.text).toMatch(/Other agents at work on this project now:\n- alice-agent \(alice\) #.{4}: Build the posting logic for returns\n/);
+    expect(r.notices).toBeUndefined();
+
+    await call(b, 'context_current', { task: 'Build the screens for returns' });
+    const heard = (await call(a, 'context_search', { query: 'x' })).notices;
+    expect(heard).toMatch(/AT WORK bob-agent \(bob\) #.{4}: Build the screens for returns/);
+    expect((await call(a, 'context_search', { query: 'x' })).notices).toBeUndefined();
+  });
+
   it('no longer shows an intent whose two hours are over', async () => {
     await call(a, 'context_report_intent', { intent: 'queue retry', targetResources: ['src/payment/retry.ts'] });
     clock.advance(3_600_000);
@@ -609,6 +623,23 @@ describe('notices', () => {
     const r = await call(b, 'context_search', { query: 'anything' });
     expect(r.notices).toMatch(/^\[workspace notices\]\nNEW DECISION \[.{8}\] by alice-agent \(alice\) #.{4}: a\.ts must stay sync/);
     expect((await call(b, 'context_search', { query: 'anything' })).notices).toBeUndefined();
+  });
+
+  it('two agents that announce their plans at the same moment both hear of the other', async () => {
+    const announce = (server: LocalMcpServer, intent: string, file: string): Promise<CallResult> =>
+      call(server, 'context_report_intent', { intent, targetResources: [file] });
+    const [first, second] = await Promise.all([announce(a, 'logic for returns', 'engine.ts'), announce(b, 'screens for returns', 'view.tsx')]);
+    const heard = async (server: LocalMcpServer, already: CallResult): Promise<string> =>
+      `${already.notices ?? ''}${(await call(server, 'context_search', { query: 'x' })).notices ?? ''}`;
+    expect(await heard(a, first)).toMatch(/NEW INTENT .* by bob-agent .*: screens for returns/);
+    expect(await heard(b, second)).toMatch(/NEW INTENT .* by alice-agent .*: logic for returns/);
+  });
+
+  it('says so when it does not know an argument', async () => {
+    const r = await call(a, 'context_report_intent', { intent: 'x', resources: ['a.ts'] });
+    expect(r.notices).toContain('IGNORED: resources. This tool takes only: ');
+    expect(r.notices).toContain('targetResources');
+    expect((await call(a, 'context_report_intent', { intent: 'x', targetResources: ['a.ts'] })).notices).toBeUndefined();
   });
 
   it('A never hears about its own writes', async () => {

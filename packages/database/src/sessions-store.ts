@@ -24,6 +24,11 @@ export interface LocalSession {
   startedAt: number;
   /** From then on nobody seems to work in it, although its client may still run. Absent before its first sign of life. */
   activeUntil?: number;
+  /** What it was asked to do, in one line. */
+  task?: string;
+  taskAt?: number;
+  /** The checkout it works in: a worktree of the repository is a folder of its own. */
+  folder?: string;
   endedAt?: number;
 }
 
@@ -39,6 +44,9 @@ interface SessionRow {
   status: string;
   started_at: number;
   active_until: number | null;
+  task: string | null;
+  task_at: number | null;
+  folder: string | null;
   ended_at: number | null;
 }
 
@@ -55,6 +63,9 @@ function rowToSession(row: SessionRow): LocalSession {
     status: row.status as LocalSession['status'],
     startedAt: row.started_at,
     ...(row.active_until !== null ? { activeUntil: row.active_until } : {}),
+    ...(row.task !== null ? { task: row.task } : {}),
+    ...(row.task_at !== null ? { taskAt: row.task_at } : {}),
+    ...(row.folder !== null ? { folder: row.folder } : {}),
     ...(row.ended_at !== null ? { endedAt: row.ended_at } : {}),
   };
 }
@@ -77,6 +88,7 @@ export class SessionsStore {
     nativeSessionId?: string;
     hostPid?: number;
     serverProcess?: string;
+    folder?: string;
     id?: string;
   }): LocalSession {
     const id = params.id ?? generateId();
@@ -85,8 +97,8 @@ export class SessionsStore {
     try {
       const stmt = this.db.prepare(`
         INSERT INTO sessions
-          (id, capsule_id, user_id, device_id, agent_id, native_session_id, host_pid, server_process, status, started_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
+          (id, capsule_id, user_id, device_id, agent_id, native_session_id, host_pid, server_process, folder, status, started_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
       `);
       stmt.run(
         id,
@@ -97,6 +109,7 @@ export class SessionsStore {
         params.nativeSessionId ?? null,
         params.hostPid ?? null,
         params.serverProcess ?? null,
+        params.folder ?? null,
         now,
       );
     } catch (e) {
@@ -112,6 +125,7 @@ export class SessionsStore {
       ...(params.nativeSessionId !== undefined ? { nativeSessionId: params.nativeSessionId } : {}),
       ...(params.hostPid !== undefined ? { hostPid: params.hostPid } : {}),
       ...(params.serverProcess !== undefined ? { serverProcess: params.serverProcess } : {}),
+      ...(params.folder !== undefined ? { folder: params.folder } : {}),
       status: 'active',
       startedAt: now,
     };
@@ -194,6 +208,11 @@ export class SessionsStore {
     this.db
       .prepare('UPDATE sessions SET active_until = ? WHERE id = ?')
       .run(now + (turn === 'started' ? SESSION_TURN_MS : SESSION_IDLE_MS), id);
+  }
+
+  /** The same task again is no news, so its time stays. */
+  setTask(id: string, task: string, now: number): void {
+    this.db.prepare('UPDATE sessions SET task = ?, task_at = ? WHERE id = ? AND task IS NOT ?').run(task, now, id, task);
   }
 
   /** Get the current sequence number for a session (max client_sequence in events). */

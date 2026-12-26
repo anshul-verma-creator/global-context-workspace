@@ -76,7 +76,7 @@ export function hookSettingsFile(input: {
 }): string {
   const [option, ...rest] = input.options;
   if (rest.length > 0 || (option !== undefined && option !== '--local' && option !== '--user')) {
-    throw new Error('install-hooks takes nothing, --local, --user or --vscode');
+    throw new Error('install-hooks takes nothing, --local, --user, --vscode or --opencode');
   }
   if (option !== '--user') {
     return path.join(input.repoRoot(), '.claude', option === '--local' ? 'settings.local.json' : 'settings.json');

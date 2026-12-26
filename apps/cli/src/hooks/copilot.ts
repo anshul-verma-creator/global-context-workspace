@@ -18,10 +18,11 @@ import type { Json } from './input.js';
 export const EDIT_TOOLS = ['apply_patch', 'create', 'edit', 'str_replace_editor'];
 
 /** VS Code does not pass on the instructions of an MCP server, and lists its tools by name only. */
-const HOW_IT_WORKS =
-  'Other AI agents may be working in this folder too. A file you edit is reserved for you automatically, and an edit of a ' +
-  'file another agent holds is refused. For the rest there are the context-workspace tools, which tool search finds: ' +
-  'record a decision others should follow with context_report_decision, and what you did and what is left with ' +
+export const HOW_IT_WORKS =
+  'Other AI agents may be working on this project too. A file you edit is reserved for you automatically, and an edit of a ' +
+  'file another agent holds is refused. Never make a second version of something another agent is building: use its code, ' +
+  'or work on your other parts until it is there. For the rest there are the context-workspace tools (use tool search if you do not see them): ' +
+  'record a decision others should follow, such as a name they need, with context_report_decision, and what you did and what is left with ' +
   'context_handoff when you finish a larger task.';
 
 function client(input: Json, env: NodeJS.ProcessEnv): { projectDir: string; me: ClientProcess } {
@@ -35,16 +36,16 @@ function client(input: Json, env: NodeJS.ProcessEnv): { projectDir: string; me: 
 
 /** The files a tool call is about to change, as it names them. */
 export function editedFiles(toolArgs: unknown): string[] {
-  const patch = typeof toolArgs === 'string' ? toolArgs : isRecord(toolArgs) ? text(toolArgs['input']) ?? text(toolArgs['patch']) : undefined;
+  const patch = typeof toolArgs === 'string' ? toolArgs : isRecord(toolArgs) ? text(toolArgs['input']) ?? text(toolArgs['patch']) ?? text(toolArgs['patchText']) : undefined;
   if (patch !== undefined) {
     return [...patch.matchAll(/^\*\*\* (?:Add File|Delete File|Update File|Move to): (.+?)\s*$/gm)].flatMap((match) => match[1] ?? []);
   }
   if (!isRecord(toolArgs) || toolArgs['command'] === 'view') return [];
-  const file = text(toolArgs['path']) ?? text(toolArgs['file_path']);
+  const file = text(toolArgs['path']) ?? text(toolArgs['file_path']) ?? text(toolArgs['filePath']);
   return file === undefined ? [] : [file];
 }
 
-function worst(verdicts: EditVerdict[]): Exclude<EditVerdict, { kind: 'pass' }> | undefined {
+export function worst(verdicts: EditVerdict[]): Exclude<EditVerdict, { kind: 'pass' }> | undefined {
   const refused = verdicts.filter((verdict) => verdict.kind !== 'pass');
   return refused.find((verdict) => verdict.kind === 'deny') ?? refused[0];
 }
@@ -62,7 +63,7 @@ export function preToolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number
   return refused === undefined ? '' : JSON.stringify({ permissionDecision: refused.kind, permissionDecisionReason: refused.reason });
 }
 
-function isConnected({ projectDir, me }: { projectDir: string; me: ClientProcess }, env: NodeJS.ProcessEnv): boolean {
+export function isConnected({ projectDir, me }: { projectDir: string; me: ClientProcess }, env: NodeJS.ProcessEnv): boolean {
   const store = openExistingRepoStore(resolveRepoIdentity(projectDir, env), env);
   if (store === undefined) return false;
   try {
@@ -81,7 +82,8 @@ export async function sessionStart(rawInput: string, env: NodeJS.ProcessEnv, now
 }
 
 export function turnStarted(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
-  recordTurn({ turn: 'started', ...client(parse(rawInput), env), env, now });
+  const input = parse(rawInput);
+  recordTurn({ turn: 'started', prompt: text(input['prompt']), ...client(input, env), env, now });
   return '';
 }
 

@@ -1,10 +1,12 @@
-import { openExistingRepoStore, resolveRepoIdentity } from '@context-workspace/runtime';
+import { openExistingRepoStore, resolveRepoIdentity, taskOf } from '@context-workspace/runtime';
 import { mySessions } from './client-sessions.js';
 import type { ClientProcess } from './client-sessions.js';
 
-/** Notes for `context live` that this client was given work, or is done with it. */
+/** Notes that this client was given work, and what in one line, or is done with it. */
 export function recordTurn(input: {
   turn: 'started' | 'ended';
+  /** What the user asked, when a turn starts. */
+  prompt?: string | undefined;
   projectDir: string;
   me: ClientProcess;
   env: NodeJS.ProcessEnv;
@@ -14,7 +16,10 @@ export function recordTurn(input: {
   if (store === undefined) return;
   try {
     const session = mySessions(store, input.me)[0];
-    if (session !== undefined) store.runtime.rawSessions.noteTurn(session.id, input.turn, input.now);
+    if (session === undefined) return;
+    store.runtime.rawSessions.noteTurn(session.id, input.turn, input.now);
+    const task = taskOf(input.prompt ?? '');
+    if (task !== undefined) store.runtime.rawSessions.setTask(session.id, task, input.now);
   } finally {
     store.runtime.db.close();
   }

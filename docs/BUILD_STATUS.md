@@ -97,6 +97,28 @@ Not yet checked: these hooks inside the VS Code window with a real model, and on
 
 Tests: 76 in `apps/cli`, 110 in `packages/runtime`, 123 passed and 4 skipped in `apps/mcp`, 109 passed and 13 skipped in `packages/e2e-tests`, every other count unchanged, so 682 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
 
+### 2026-12-26, a feature shared by two agents in a real project
+
+Antigravity (Gemini) was asked for the logic of partial returns in a shop application of 81 files, OpenCode 1.19.5 (Nemotron 3.5 Lightning, free) at the same moment for the screens. Neither prompt mentioned the other agent or this project. **It failed**: both built the logic, in two versions.
+
+- Antigravity called `context_current` once, with its task. The answer was `steno:v1 dict:v1`, the empty form of the shared context, although OpenCode was at work. It called no tool after that. It had not read the instructions, which it keeps in a file of its own.
+- Antigravity worked in a git worktree, so no file of one agent was in the way of the other.
+- The session of OpenCode does not mention our tools once.
+
+What changed:
+
+- `context_current` starts with who is at work, on what and in which folder, and how to work together. The task it is given is told to the others.
+- Every session keeps its task, the first line of the request without secrets, and its folder (migration 16). A new task and a new plan are news for the others with their next tool call. Before, two agents that announced plans for different files at the same time never heard of each other.
+- `install-hooks --opencode` adds a plugin that checks edits, holds files, and tells the model about the others, whatever the model does.
+- A field name that a tool does not know is reported; it was dropped without a word.
+- The secret filter knows newer key formats, and a second private key right after a first one is blocked too.
+
+The same two requests again, with OpenCode 1.18.30 and a scripted model, and the calls Antigravity had made: Antigravity's first answer names OpenCode and its task; the model of OpenCode is told Antigravity's task and decisions without asking; its edit of a file Antigravity holds is refused; a terminal command that changes that file is reported. Not yet checked: the same with real models.
+
+Stress run on a copy of the same project, on real servers over stdio, a third of them in a worktree: 12 agents for 40 s, 6356 calls, 2074 edits under a lease, 1021 refusals, 23 agents killed while they held a file. No file had two holders, none was overwritten by another agent, no call failed. A killed agent's file was free after 4 to 1626 ms. Median answer 4 ms, 95th percentile 284 ms, slowest 4.0 s; before these changes 3 ms, 220 ms and 2.7 s.
+
+Tests: 84 in `apps/cli`, 125 in `packages/runtime`, 127 passed and 4 skipped in `apps/mcp`, 112 passed and 13 skipped in `packages/e2e-tests`, every other count unchanged, so 712 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
+
 ### 2026-12-22, with the edit hook
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. Output, verbatim (ANSI colour codes removed):

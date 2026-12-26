@@ -1,4 +1,4 @@
-import { identityFromSession, openExistingRepoStore, resolveRepoIdentity } from '@context-workspace/runtime';
+import { describeOthers, identityFromSession, openExistingRepoStore, resolveRepoIdentity } from '@context-workspace/runtime';
 import type { RepoStore } from '@context-workspace/runtime';
 import type { ContextObject, ContextObjectType } from '@context-workspace/protocol';
 import type { ScoredCandidate } from '@context-workspace/retrieval';
@@ -12,6 +12,7 @@ export const SUMMARY_TOKENS = 1000;
 
 // Together these keep the opening, the leases and the handoff below the budget, whatever is stored.
 const MAX_LEASES = 8;
+const MAX_OTHERS = 4;
 const MAX_PATH = 80;
 const MAX_LABEL = 40;
 const MAX_TEXT = 300;
@@ -94,13 +95,21 @@ function opening(store: RepoStore, me: ClientProcess, now: number): string[] {
 async function summarise(store: RepoStore, me: ClientProcess, now: number): Promise<string> {
   const { repo, runtime } = store;
   const leases = leaseLines(store, now);
-  const head = [...opening(store, me, now), ...leases].join('\n');
+  const others = describeOthers(runtime, {
+    repositoryId: repo.repositoryId,
+    mine: mySessions(store, me).map((session) => session.id),
+    folder: repo.rootPath,
+    now,
+    busyOnly: true,
+  }).slice(0, MAX_OTHERS);
+  const news = [...(others.length > 0 ? ['Other agents at work now:', ...others] : []), ...leases];
+  const head = [...opening(store, me, now), ...news].join('\n');
   const { serialized, includedObjectIds, omittedCount } = await runtime.context.assembleQuery(
     { workspaceId: 'local', repositoryId: repo.repositoryId, types: TYPES, now, candidateLimit: CANDIDATES },
     { maxTokens: SUMMARY_TOKENS - estimateTokens(`${head}\n`), select },
   );
   if (includedObjectIds.length > 0 || omittedCount > 0) return `${head}\n${serialized}`;
-  return leases.length > 0 ? head : '';
+  return news.length > 0 ? head : '';
 }
 
 /**

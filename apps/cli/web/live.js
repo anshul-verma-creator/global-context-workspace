@@ -3,7 +3,7 @@ import { arrange, columnsFor, frame, freeColour, freeSlot, zoomAt } from './view
 
 /**
  * @typedef {{ name: string, kind: 'plugin' | 'connector' | 'skill', lastUsedAt: number }} PluginUse
- * @typedef {{ id: string, label: string, running: boolean, plugins: PluginUse[] }} Agent
+ * @typedef {{ id: string, label: string, running: boolean, task?: string, plugins: PluginUse[] }} Agent
  * @typedef {{ id: string, kind: 'lease' | 'intent', resource: string, agent: string, lastActive: number, expiresAt: number, byEditing: boolean, overlaps: boolean, note?: string }} Work
  * @typedef {{ id: string, name: string, path: string, agents: Agent[], work: Work[] }} Project
  * @typedef {{ at?: { x: number, y: number }, closed?: boolean, hidden?: boolean, plans?: boolean, activity?: boolean, colour?: number }} Choices What the person decided about a project, and the colour it got.
@@ -126,6 +126,7 @@ function agentNode(project, agent) {
     plugins.append(item);
   }
   const node = make('section', agent.running ? 'agent' : 'agent gone', make('h3', '', `${app} `, make('span', '', tag)), make('p', live > 0 ? 'doing live' : 'doing', doing));
+  if (agent.task !== undefined) node.append(make('p', 'task', agent.task));
   if (plugins.childElementCount > 0) node.append(plugins);
   return node;
 }

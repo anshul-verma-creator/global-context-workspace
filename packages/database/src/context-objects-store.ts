@@ -209,7 +209,7 @@ export class ContextObjectsStore {
     const sql = `
       SELECT * FROM context_objects
       WHERE ${conditions.join(' AND ')}
-      ORDER BY updated_at DESC
+      ORDER BY updated_at DESC, rowid DESC
       LIMIT ${limit} OFFSET ${offset}
     `;
 

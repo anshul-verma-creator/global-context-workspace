@@ -597,6 +597,19 @@ describe('ContextObjectsStore', () => {
     expect(ids).not.toContain('private');
   });
 
+  it('lists the newest first, also those of the same millisecond, and finds one by the start of its id', () => {
+    const content = { kind: 'decision', description: 'd', requiresConfirmation: false } as const;
+    for (const id of ['bbbbbbbb-1', 'cccccccc-1', 'aaaaaaaa-1', 'aaaaaaaa-2']) {
+      const what = { type: 'DECISION', scope: 'repository', status: 'active', authority: 'agent_explicit', visibility: 'repository' } as const;
+      store.create({ repositoryId: 'repo_1', ...what, provenance: { sourceEventIds: [] }, content }, id);
+    }
+    db.db.prepare('UPDATE context_objects SET updated_at = 1000').run();
+    expect(store.list({ repositoryId: 'repo_1' }).map((o) => o.id)).toEqual(['aaaaaaaa-2', 'aaaaaaaa-1', 'cccccccc-1', 'bbbbbbbb-1']);
+    expect(store.findByIdStart('repo_1', 'bbbbbbbb')?.id).toBe('bbbbbbbb-1');
+    expect(store.findByIdStart('repo_1', 'aaaaaaaa')).toBeUndefined();
+    expect(store.findByIdStart('repo_2', 'bbbbbbbb')).toBeUndefined();
+  });
+
   it('updatedAfter filters on updated_at', () => {
     const o = store.create({
       repositoryId: 'repo_1',

@@ -36,6 +36,22 @@ function req(over: Partial<LeaseRequest> = {}): LeaseRequest {
 const sameKey = (r: LeaseRequest) => (others: LocalLease[]) =>
   others.filter((l) => l.resourceKey === resourceKey(r.resource));
 
+it('listHeldSince names who held what, also after the lease has ended, by the last time it was asked for', () => {
+  const db = open();
+  const s = new LeasesStore(db.db);
+  s.acquire(req({ resource: 'old', now: 1_000 }), () => []);
+  s.acquire(req({ resource: 'a', now: 1_000 }), () => []);
+  s.acquire(req({ resource: 'a', now: 5_000 }), () => []);
+  s.release('r1', 's1', 6_000);
+  s.acquire(req({ resource: 'a', sessionId: 's2', now: 7_000 }), () => []);
+  const held = s.listHeldSince('r1', 2_000).sort((x, y) => x.at - y.at);
+  expect(held).toEqual([
+    { sessionId: 's1', resource: 'a', at: 5_000 },
+    { sessionId: 's2', resource: 'a', at: 7_000 },
+  ]);
+  db.close();
+});
+
 describe('LeasesStore and killed agents', () => {
   function sessions(): { db: LocalDb; add: (id: string, serverProcess?: string) => void } {
     const db = open();

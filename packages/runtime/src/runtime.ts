@@ -74,7 +74,7 @@ export class ContextRuntime {
     // Stores
     this.repositories = new RepositoriesStore(this.db.db);
     this.capsules = new CapsulesStore(this.db.db);
-    this.rawSessions = new SessionsStore(this.db.db);
+    this.rawSessions = new SessionsStore(this.db.db, hasEnded);
     this.events = new EventsStore(this.db.db);
     this.outbox = new OutboxStore(this.db.db);
     this.objects = new ContextObjectsStore(this.db.db);

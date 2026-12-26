@@ -1,4 +1,4 @@
-import { ConflictEngine, identityFromSession, runningSessions } from '@context-workspace/runtime';
+import { conflictEngine, identityFromSession, runningSessions } from '@context-workspace/runtime';
 import type { ContextRuntime } from '@context-workspace/runtime';
 import type { PluginUse } from '@context-workspace/database';
 
@@ -41,7 +41,7 @@ export interface LiveState {
 }
 
 export function liveState({ repositoryId, runtime }: { repositoryId: string; runtime: ContextRuntime }, now: number): LiveState {
-  const engine = new ConflictEngine(runtime.leases, runtime.objects);
+  const engine = conflictEngine(runtime);
   const leases = new Map(runtime.leases.listActive(repositoryId, now).map((lease) => [lease.id, lease]));
   const overlapping = new Set(engine.between(repositoryId, now).flatMap(({ a, b }) => [a.id, b.id]));
 

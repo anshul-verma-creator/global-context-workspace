@@ -53,6 +53,15 @@ describe('turn hook', { timeout: 30_000 }, () => {
     expect(session().text).not.toContain('secret answer');
   });
 
+  it('does not take the report of a background task for a request', async () => {
+    alice = await spawnAgent({ cwd: repo, home, user: 'alice', clientName: 'claude-code', env: { CLAUDE_CODE_SESSION_ID: 'alice' } });
+    await hook('turn', { hook_event_name: 'UserPromptSubmit', prompt: 'Build the stock count with tests' });
+    const report = 'This is an automated event and not a message\n<task-notification>\n<result>all tests passed on this machine</result>\n</task-notification>';
+    expect(await hook('turn', { hook_event_name: 'UserPromptSubmit', prompt: report })).toMatchObject(SILENT);
+    expect(session().text).toContain('"task":"Build the stock count with tests"');
+    expect(session().minutes).toBe(30);
+  });
+
   it.each([
     ['tool-use', { tool_name: 'Skill', tool_input: { skill: 'figma:use' } }],
     ['shell-changes', { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, duration_ms: 5 }],

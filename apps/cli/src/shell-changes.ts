@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isProjectFolder, openExistingRepoStore, resolveRepoIdentity } from '@context-workspace/runtime';
+import { BY_PRODUCTS, isProjectFolder, openExistingRepoStore, resolveRepoIdentity } from '@context-workspace/runtime';
 import type { ClientProcess } from './client-sessions.js';
 import { mySessions } from './client-sessions.js';
 import { checkInStore, gitCheckoutOf } from './edit-check.js';
@@ -11,8 +11,6 @@ const MOST_FILES = 20;
 /** Entries looked at in a folder without git. */
 const MOST_ENTRIES = 5000;
 const NOT_SOURCES = new Set(['__pycache__', 'build', 'dist', 'node_modules', 'out', 'target', 'venv']);
-/** Made by a program and of no interest to others, in case the project does not ignore them. */
-const BY_PRODUCTS = /(\.(log|pyc|tmp|tsbuildinfo)|(^|\/)(\.DS_Store|Thumbs\.db))$/i;
 /** The hook starts a moment after the command has ended. */
 const SLACK_MS = 1000;
 

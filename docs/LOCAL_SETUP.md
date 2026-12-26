@@ -249,6 +249,18 @@ Documentation used: https://antigravity.google/docs/mcp/?tab=ide (checked 2026-1
 
 Any client that can launch a stdio MCP server works: command `node`, one argument, the absolute path to `cli.js`. Use the client's own documentation for where the entry goes. To set an environment variable for the server, use the client's `env` setting for that server (a JSON object of names and values in the formats above; a `[mcp_servers.context-workspace.env]` table in Codex TOML).
 
+## When an agent stops midway
+
+If you close an agent in the middle of a task, or it crashes, another one can go on. Open it in the same project and write, for example, "continue the unfinished work in this project". It is told what the first one was asked to do, its plan, the folder it worked in, which files are not committed yet or which commits your branch does not have, and to copy or merge them instead of starting again.
+
+- Claude Code, VS Code and OpenCode are told by the hooks above when a session starts or with your message. Any agent is told by the first `context_current`.
+- Agents that are at work hear it once, with their next tool call, as a line that starts with `STOPPED`.
+- Work counts as unfinished when the agent is gone, did not write a handoff, and left files or commits that are not in your folder, or a plan of which nothing is written. In a folder that others use too, such as your own checkout, only files count that the agent planned or held. Work last seen more than seven days ago is not listed. The three surest are described, further ones only counted.
+- A chat that left no plan, and only changes in your checkout that are not committed, has most likely done its job. Such chats get one line together.
+- Your own version of a file is safe: when your folder has other changes in it, the agent is told not to copy over them.
+- Work leaves the list when its files are committed or are the same in your folder, or when an agent calls `context_resolve` with the id it is listed with. Ask an agent to do that when you do not want the work any more. No file is touched by it.
+- In a project without git nobody can see what is finished, so an open plan stays listed until it is closed.
+
 ## Environment variables
 
 All are optional. Set them in the client's `env` for the server. Agents that should share memory must resolve to the same `CONTEXT_HOME` and the same repository.

@@ -322,6 +322,20 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE sessions ADD COLUMN folder TEXT;
     `,
   },
+  {
+    version: 17,
+    description: 'Record when the work of a session was handed over or closed, so that work left midway can be told apart',
+    up: `
+      ALTER TABLE sessions ADD COLUMN work_closed_at INTEGER;
+      ALTER TABLE sessions ADD COLUMN last_seen_at INTEGER;
+      ALTER TABLE sessions ADD COLUMN stops_told_at INTEGER;
+      UPDATE sessions SET last_seen_at = COALESCE(ended_at, active_until - 600000, started_at);
+      UPDATE sessions SET work_closed_at = (
+        SELECT MAX(e.timestamp) FROM events e
+        WHERE e.session_id = sessions.id AND e.type = 'handoff.created' AND e.timestamp >= COALESCE(sessions.task_at, 0)
+      );
+    `,
+  },
 ];
 
 /**

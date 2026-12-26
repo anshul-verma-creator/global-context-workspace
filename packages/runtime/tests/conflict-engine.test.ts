@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { ContextObjectsStore, LeasesStore } from '@context-workspace/database';
 import { normalizeResource } from '@context-workspace/shared';
 import { ContextRuntime } from '../src/runtime.js';
 import { ConflictEngine, SEVERITY_ACTION, classify } from '../src/conflict-engine.js';
@@ -26,6 +27,24 @@ describe('classify', () => {
 
   it('maps severity to the spec actions', () => {
     expect(SEVERITY_ACTION).toEqual({ low: 'allow', medium: 'warn', high: 'confirm', critical: 'block' });
+  });
+});
+
+describe('ConflictEngine and agents that are gone', () => {
+  it('claims nothing for their plans, and still for those of agents it does not know', () => {
+    const plan = (sessionId: string): object => ({
+      id: `plan-${sessionId}`,
+      createdAt: NOW,
+      validUntil: NOW + 1000,
+      provenance: { sourceEventIds: ['e'], sessionId, description: sessionId },
+      content: { kind: 'intent', description: 'd', resources: ['a.ts'] },
+    });
+    const leases = { listActive: () => [] } as unknown as LeasesStore;
+    const objects = { list: () => [plan('gone'), plan('unknown')] } as unknown as ContextObjectsStore;
+    const here = new ConflictEngine(leases, objects, (sessionId) => (sessionId === 'gone' ? undefined : sessionId));
+    expect(here.claims('r1', NOW).map((claim) => claim.sessionId)).toEqual(['unknown']);
+    expect(here.evaluate('r1', 'me', ['a.ts'], NOW)).toHaveLength(1);
+    expect(here.between('r1', NOW)).toEqual([]);
   });
 });
 

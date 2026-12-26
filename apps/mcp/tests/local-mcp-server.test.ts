@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { ConflictEngine } from '@context-workspace/runtime';
 import type { DetectedConflict } from '@context-workspace/runtime';
 import { LocalMcpServer } from '../src/local-mcp-server.js';
@@ -616,6 +617,121 @@ describe('handoff and resolve', () => {
   });
 });
 
+describe('unfinished work', () => {
+  const idIn = (text: string): string => /context_resolve with id (\S+)/.exec(text)?.[1] ?? '';
+  const TASK = 'Build the posting logic for returns';
+  /** alice plans, writes a part and is closed in the middle of it. */
+  async function aliceStops(): Promise<void> {
+    await call(a, 'context_current', { task: TASK });
+    await call(a, 'context_report_intent', { intent: 'Returns: engine first, then the dialog', targetResources: ['engine.ts'] });
+    await call(a, 'context_lease', { action: 'acquire', resource: 'engine.ts' });
+    fs.writeFileSync(path.join(repo, 'engine.ts'), 'half');
+    a.close();
+  }
+
+  it('is told to a newcomer with the plan, the files and how to close it, and does not contradict who is at work', async () => {
+    await aliceStops();
+    b.close();
+    const { text, notices } = await call(await agentIn(repo, 'carol'), 'context_current', { task: 'continue the unfinished work here' });
+    expect(text).toMatch(/No other agent is at work on this project now, but there is unfinished work, see below\./);
+    expect(text.split('engine first, then the dialog')).toHaveLength(2);
+    expect(text).toMatch(/\n- alice-agent \(alice\) #.{4}, last seen a moment ago: Build the posting logic for returns\n {2}Its plan: Returns: engine first, then the dialog\n/);
+    expect(text).toContain('Not committed: engine.ts.');
+    expect(notices).toBeUndefined();
+  });
+
+  it('is closed by its id, once, and by nobody else than its agent while that runs', async () => {
+    await aliceStops();
+    const id = idIn((await call(b, 'context_current', {})).text);
+    const carol = await agentIn(repo, 'carol');
+    const refused = await call(carol, 'context_resolve', { id: 'nope' });
+    expect(refused.isError).toBe(true);
+    const key = '-----BEGIN RSA ' + 'PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA ' + 'PRIVATE KEY-----';
+    expect((await call(carol, 'context_resolve', { id, resolution: key })).text).toBe('Not stored: the resolution contains a secret');
+
+    const closed = await call(carol, 'context_resolve', { id, resolution: 'finished it' });
+    expect(closed.isError).toBeUndefined();
+    expect(closed.text).toMatch(/^Closed the unfinished work of alice-agent \(alice\) #.{4} \[.*\], with 1 open plan\(s\)\./);
+    expect((await call(carol, 'context_resolve', { id })).text).toContain('was closed before');
+    expect((await call(b, 'context_current', {})).text).not.toMatch(/Unfinished work|engine first/);
+  });
+
+  it('is not closed for an agent that runs, for myself, or for another repository', async () => {
+    const peek = openLocalAgentContext({ cwd: repo, env: { CONTEXT_HOME: home, CONTEXT_USER: 'peek' } });
+    try {
+      const open = peek.runtime.rawSessions.listOpen(peek.repo.repositoryId);
+      const [alice, bob] = ['alice', 'bob'].map((user) => open.find((session) => session.userId === user)?.id ?? '');
+      expect(await call(b, 'context_resolve', { id: alice })).toMatchObject({ isError: true, text: expect.stringContaining('may still be running') as string });
+      expect(await call(b, 'context_resolve', { id: bob })).toMatchObject({ isError: true, text: expect.stringContaining('context_handoff') as string });
+      const other = await agentIn(makeRepo(), 'carol');
+      expect((await call(other, 'context_resolve', { id: alice })).text).toContain('no such object in this repository');
+    } finally {
+      peek.close();
+    }
+  });
+
+  it('does not come from an agent that handed over, unless it went on with something new', async () => {
+    await call(a, 'context_current', { task: TASK });
+    await call(a, 'context_report_intent', { intent: 'Returns', targetResources: ['engine.ts'] });
+    await call(a, 'context_handoff', { action: 'create', summary: 'the logic is there' });
+    await call(a, 'context_current', { task: TASK });
+    const carol = await agentIn(repo, 'carol');
+    await call(carol, 'context_handoff', { action: 'create', summary: 'nothing to do' });
+    await call(carol, 'context_report_intent', { intent: 'The ledger', targetResources: ['ledger.ts'] });
+    a.close();
+    carol.close();
+    const heard = await call(b, 'context_search', { query: 'x' });
+    expect(heard.notices).toMatch(/STOPPED carol-agent \(carol\) #.{4} without handing over: The ledger; nothing written for its plan was found/);
+    expect(heard.notices).not.toContain('STOPPED alice');
+    const { text } = await call(b, 'context_current', {});
+    expect(text).toContain('Its plan: The ledger');
+    expect(text).not.toMatch(/- alice-agent/);
+  });
+
+  it('is recalled in the answer to a handoff as long as it is listed', async () => {
+    await aliceStops();
+    const id = idIn((await call(b, 'context_current', {})).text);
+    const made = (await call(b, 'context_handoff', { action: 'create', summary: 'finished the returns' })).text;
+    expect(made).toMatch(new RegExp(`- alice-agent \\(alice\\) #.{4}: ${TASK} \\(id ${id}\\)\\nIf your work covered one of these, close it now: context_resolve with its id\\.$`));
+    await call(b, 'context_resolve', { id });
+    expect((await call(b, 'context_handoff', { action: 'create', summary: 'finished the returns' })).text).not.toContain('UNFINISHED');
+  });
+
+  it('is over when all was committed, and then no plan of it is shown as if it were open', async () => {
+    await aliceStops();
+    execFileSync('git', ['add', '-A'], { cwd: repo, stdio: 'ignore' });
+    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'returns'], { cwd: repo, stdio: 'ignore' });
+    const { text } = await call(b, 'context_current', { task: 'continue the unfinished work here' });
+    expect(text).not.toMatch(/nfinished work,|Unfinished work\.|engine first/);
+  });
+
+  it('is not in the plan of a handoff: that one is closed', async () => {
+    await call(a, 'context_current', { task: TASK });
+    await call(a, 'context_report_intent', { intent: 'Returns: engine first, then the dialog', targetResources: ['engine.ts'] });
+    await call(a, 'context_handoff', { action: 'create', summary: 'the logic is there' });
+    const { text } = await call(b, 'context_current', { task: 'Returns' });
+    expect(text).toContain('the logic is there');
+    expect(text).not.toContain('engine first');
+  });
+
+  it('claims nothing: a newcomer is neither warned of its plan nor told to wait', async () => {
+    await aliceStops();
+    expect((await call(b, 'context_report_intent', { intent: 'go on with the returns', targetResources: ['engine.ts'] })).text).not.toMatch(/WARNING|BLOCKED|CONFIRM/);
+    expect((await call(b, 'context_lease', { action: 'acquire', resource: 'engine.ts' })).text).not.toMatch(/WARNING|BLOCKED|CONFIRM/);
+    const seen = JSON.parse((await call(b, 'context_conflicts', { resource: 'engine.ts' })).text) as { mine: unknown[]; between: unknown[]; liveIntents: { holderLabel: string }[] };
+    expect([seen.mine, seen.between]).toEqual([[], []]);
+    expect(seen.liveIntents.map((claim) => claim.holderLabel)).toEqual([expect.stringContaining('bob-agent')]);
+  });
+
+  it('reaches an agent at work once, before anything else', async () => {
+    await call(b, 'context_current', { task: 'Build the screens for returns' });
+    await aliceStops();
+    const { notices } = await call(b, 'context_search', { query: 'x' });
+    expect(notices).toMatch(/^\[workspace notices\]\nSTOPPED alice-agent \(alice\) #.{4} without handing over: Build the posting logic for returns; it may be finished, its files are in .+/);
+    expect((await call(b, 'context_search', { query: 'x' })).notices ?? '').not.toContain('STOPPED');
+  });
+});
+
 describe('notices', () => {
   it('B hears about A\'s new decision on its next call', async () => {
     await call(b, 'context_report_intent', { intent: 'x', targetResources: ['a.ts'] });
@@ -807,6 +923,28 @@ describe('startup', () => {
       await call('context_current', { project: inside });
       await call('context_current', { project: repo });
       expect(opened).toEqual([repo]);
+    });
+
+    it('records the checkout it named last, and keeps paths right in each', async () => {
+      const own = path.join(home, 'own-copy');
+      execFileSync('git', ['worktree', 'add', '-q', '-b', 'returns', own], { cwd: repo, stdio: 'ignore' });
+      const peek = openLocalAgentContext({ cwd: repo, env: { CONTEXT_HOME: home, CONTEXT_USER: 'peek' } });
+      try {
+        const folder = (): string => peek.runtime.rawSessions.listOpen(peek.repo.repositoryId).find((session) => session.userId === 'eve')?.folder ?? '';
+        const held = async (project: string, file: string): Promise<string> =>
+          /'(.*)'/.exec(await call('context_lease', { project, action: 'acquire', resource: path.join(project, file) }))?.[1] ?? '';
+        expect(await held(repo, 'src/a.ts')).toBe('src/a.ts');
+        expect(folder()).toBe(fs.realpathSync.native(repo));
+        expect(await held(own, 'src/b.ts')).toBe('src/b.ts');
+        expect(folder()).toBe(fs.realpathSync.native(own));
+        const leases = peek.runtime.leases.listActive(peek.repo.repositoryId, clock.now());
+        expect(leases.map((lease) => [lease.resource, lease.branch])).toEqual([['src/a.ts', 'main'], ['src/b.ts', 'returns']]);
+        expect(await held(repo, 'src/c.ts')).toBe('src/c.ts');
+        expect(folder()).toBe(fs.realpathSync.native(repo));
+        expect(opened).toEqual([repo]);
+      } finally {
+        peek.close();
+      }
     });
 
     it('refuses a path that is not the folder of a project', async () => {

@@ -63,7 +63,10 @@ export function turn(rawInput: string, env: NodeJS.ProcessEnv, now: number): str
   const input = parse(rawInput);
   const event = input['hook_event_name'];
   if (event === 'UserPromptSubmit' || event === 'Stop') {
-    recordTurn({ turn: event === 'Stop' ? 'ended' : 'started', prompt: text(input['prompt']), ...client(input, env), env, now });
+    const prompt = text(input['prompt']);
+    // What a background task reports arrives as a prompt too, but nobody asked for it.
+    const asked = prompt?.includes('<task-notification>') === true ? undefined : prompt;
+    recordTurn({ turn: event === 'Stop' ? 'ended' : 'started', prompt: asked, ...client(input, env), env, now });
   }
   return '';
 }

@@ -13,6 +13,7 @@ Paste the block below into your repository's `CLAUDE.md`, `AGENTS.md` or editor 
 - `Not stored:` means a write was refused (for example it contained a secret); fix it and retry.
 - Record choices as they happen with `context_report_decision`, stubs and mocks with `context_report_placeholder`, open questions with `context_report_question`.
 - When a placeholder or question you reported is dealt with, call `context_resolve` with its id.
+- `Unfinished work` in the answer of `context_current` is from an agent that is gone. If your task is to go on with it, start from its plan and its files, and call `context_resolve` with its id when it is done.
 - When done, call `context_handoff` (action `create`). It releases your leases, so take a new one before any further edit.
 ```
 

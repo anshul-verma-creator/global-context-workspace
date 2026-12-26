@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HandoffManager, PlaceholderManager, isProjectFolder, resolveRepoIdentity } from '@context-workspace/runtime';
+import type { RepoIdentity } from '@context-workspace/runtime';
 import { ValidationError, createLogger, nowMs, oneLine } from '@context-workspace/shared';
 import { validateArgs } from './arg-validation.js';
 import { MCP_RESOURCES } from './legacy-cloud-mcp-server.js';
@@ -49,9 +50,16 @@ function ignoredArgs(tool: { inputSchema: JsonObjectSchema }, args: unknown): st
   return [`IGNORED: ${ignored.slice(0, 5).map((name) => oneLine(name, 40)).join(', ')}. This tool takes only: ${known.join(', ')}.`];
 }
 
+/** The same session in another checkout of its repository: paths are relative to that one, and its branch counts. */
+function inCheckout(ctx: LocalAgentContext, repo: RepoIdentity): LocalAgentContext {
+  const identity = { ...ctx.identity };
+  delete identity.branch;
+  return { ...ctx, repo, identity: { ...identity, ...(repo.branch !== undefined ? { branch: repo.branch } : {}) } };
+}
+
 export class LocalMcpServer {
   private ctx: LocalAgentContext | undefined;
-  /** With `projectPerCall`: by the folder as it was named. Two folders of one repository share a context. */
+  /** With `projectPerCall`: by the folder as it was named. Two folders of one repository share a session. */
   private readonly projects = new Map<string, LocalAgentContext>();
   private clientName: string | undefined;
   private closed = false;
@@ -141,7 +149,7 @@ export class LocalMcpServer {
     if (this.closed) return;
     this.closed = true;
     this.ctx?.close();
-    for (const ctx of new Set(this.projects.values())) ctx.close();
+    for (const ctx of this.projects.values()) ctx.close();
   }
 
   private context(): LocalAgentContext {
@@ -157,9 +165,9 @@ export class LocalMcpServer {
       throw new ValidationError(`project is not an existing folder: ${project}`);
     }
     if (!isProjectFolder(project)) throw new ValidationError(`project is not the folder of a project: ${project}`);
-    const { repositoryId } = resolveRepoIdentity(project);
-    const ctx =
-      [...this.projects.values()].find((other) => other.repo.repositoryId === repositoryId) ?? this.open(this.clientName, project);
+    const repo = resolveRepoIdentity(project);
+    const sameRepository = [...this.projects.values()].find((other) => other.repo.repositoryId === repo.repositoryId);
+    const ctx = sameRepository === undefined ? this.open(this.clientName, project) : inCheckout(sameRepository, repo);
     this.projects.set(project, ctx);
     return ctx;
   }
@@ -209,6 +217,8 @@ export class LocalMcpServer {
     try {
       ctx = typeof project === 'string' ? this.contextOf(project) : this.context();
       const now = this.now();
+      // An app may name the main folder first and then the worktree it made for the task, where its files are.
+      ctx.runtime.rawSessions.setFolder(ctx.identity.sessionId, ctx.repo.rootPath);
       ctx.runtime.pluginUses.record(ctx.identity.sessionId, { name: 'context-workspace', kind: 'connector' }, now);
       ctx.runtime.rawSessions.noteActivity(ctx.identity.sessionId, now);
       // Before touching: a lease that lapsed while the agent was idle must be noticed, not revived silently.

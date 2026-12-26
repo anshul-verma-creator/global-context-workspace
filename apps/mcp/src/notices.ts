@@ -1,4 +1,4 @@
-import { objectNews, taskNews } from '@context-workspace/runtime';
+import { objectNews, stopNews, taskNews } from '@context-workspace/runtime';
 import type { ConflictEngine, ContextRuntime } from '@context-workspace/runtime';
 import type { AgentIdentity, RepoIdentity } from '@context-workspace/runtime';
 import { oneLine } from '@context-workspace/shared';
@@ -19,7 +19,7 @@ export function claimedResources(
 }
 
 /**
- * What changed since this agent last looked: conflicts on what it has claimed,
+ * What changed since this agent last looked: agents that stopped midway, conflicts on what it has claimed,
  * and plans, decisions, constraints, handoffs and placeholders written by other sessions. A plan is news even
  * when it names none of my files: two agents that start together may be building the same thing.
  */
@@ -51,12 +51,21 @@ export class NoticeBoard {
     for (const { sessionId, task } of this.newTasks(now)) this.knownTasks.set(sessionId, task);
   }
 
-  /** Each line is at most 160 characters, at most 6 lines in all, conflicts first. Advances the cursor. */
+  private stops(now: number): string[] {
+    const { sessionId } = this.identity;
+    const folder = this.runtime.rawSessions.getById(sessionId)?.folder ?? this.repo.rootPath;
+    return stopNews(this.runtime, { repositoryId: this.repo.repositoryId, mine: [sessionId], folder, now });
+  }
+
+  /**
+   * At most 6 lines: first the agents that stopped, whose folder is named in full, then the conflicts. Every other
+   * line is at most 160 characters. Advances the cursor.
+   */
   collect(now: number): string[] {
     const since = this.cursor;
     this.cursor = Math.max(this.cursor, now);
 
-    const lines: { text: string; commit: () => void }[] = [];
+    const lines: { text: string; commit: () => void }[] = this.stops(now).map((text) => ({ text, commit: () => undefined }));
 
     const mine = claimedResources(this.conflicts, this.repo.repositoryId, this.identity.sessionId, now);
     for (const conflict of this.conflicts.evaluate(this.repo.repositoryId, this.identity.sessionId, mine, now)) {

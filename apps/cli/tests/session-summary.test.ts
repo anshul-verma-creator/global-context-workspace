@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -193,6 +194,65 @@ describe('sessionSummary, what it shows', () => {
     expect(await summary(now, { hostPid: 7, nativeSessionId: 'after-clear' })).toContain(own);
     expect(await summary(now, { nativeSessionId: 'before-clear' })).toContain(own);
     expect(await summary(now, { hostPid: 8, nativeSessionId: 'other' })).not.toContain('This session is');
+  });
+});
+
+describe('sessionSummary, unfinished work', () => {
+  /** A process that has ended, so the agent is gone. */
+  const gone = (): number => spawnSync(process.execPath, ['-e', '0']).pid;
+
+  it('comes with the plan, once, long after two hours, and is told to a client without a session', async () => {
+    const alice = agent('alice', { hostPid: gone() });
+    store?.runtime.rawSessions.setTask(alice.identity.sessionId, 'Build the supplier returns', Date.now());
+    alice.write('intent.declared', { kind: 'intent.declared', description: 'engine first, then the dialog', resources: ['src/engine.ts'] });
+    for (const text of [await summary(), await summary(Date.now() + 20 * HOUR)]) {
+      expect(text).toMatch(/\nUnfinished work\. .*\n- claude-code \(alice\) #.{4}, last seen .* ago: Build the supplier returns\n/);
+      expect(text.split('engine first, then the dialog')).toHaveLength(2);
+      expect(text).toContain(`context_resolve with id ${alice.identity.sessionId}`);
+    }
+    store?.runtime.rawSessions.closeWork(alice.identity.sessionId, Date.now());
+    expect(await summary(Date.now() + 20 * HOUR)).toBe('');
+  });
+
+  it('is not a plan that others have taken up: that is not shown at all', async () => {
+    const alice = agent('alice', { hostPid: gone() });
+    alice.write('intent.declared', { kind: 'intent.declared', description: 'engine first, then the dialog', resources: ['src/engine.ts'] });
+    expect(await summary()).toContain('engine first');
+    hold(agent('bob', { hostPid: process.pid }), 'src/engine.ts', Date.now() + 1000);
+    expect(await summary(Date.now() + 2000)).not.toMatch(/engine first|Unfinished/);
+  });
+
+  it('is not told to the conversation that left it, when that is resumed', async () => {
+    const alice = agent('alice', { hostPid: gone(), nativeSessionId: 'chat-1' });
+    alice.write('intent.declared', { kind: 'intent.declared', description: 'engine first', resources: ['src/engine.ts'] });
+    expect(await summary(Date.now(), { nativeSessionId: 'chat-1' })).not.toContain('Unfinished');
+    expect(await summary(Date.now(), { nativeSessionId: 'chat-2' })).toContain('Unfinished');
+  });
+
+  it('stays within the budget next to everything else, and keeps the way to close the first one', async () => {
+    const now = Date.now();
+    const long = 'x'.repeat(1500);
+    const pid = gone();
+    const stopped = Array.from({ length: 5 }, (_, i) => agent(`stopped-${String(i)}-${long.slice(0, 60)}`, { hostPid: pid, nativeSessionId: String(i) }));
+    for (const one of stopped) {
+      store?.runtime.rawSessions.setTask(one.identity.sessionId, `task ${long.slice(0, 195)}`, now);
+      one.write('intent.declared', { kind: 'intent.declared', description: `plan ${long}`, resources: [`src/${one.identity.sessionId}.ts`] });
+      for (let i = 0; i < 9; i++) hold(one, `src/${'deep/'.repeat(30)}${one.identity.sessionId}-${String(i)}.ts`, now);
+    }
+    for (let i = 0; i < 6; i++) {
+      const busy = agent(`busy-${String(i)}`, { hostPid: process.pid, nativeSessionId: `busy-${String(i)}` });
+      store?.runtime.rawSessions.setTask(busy.identity.sessionId, `task ${long.slice(0, 195)}`, now);
+      for (let j = 0; j < 9; j++) hold(busy, `src/${'deep/'.repeat(30)}busy-${String(i)}-${String(j)}.ts`, now);
+      busy.decide(`Decision ${String(i)} ${long}`);
+    }
+    stopped[0]?.write('handoff.created', { kind: 'handoff.created', summary: `Handed over ${long}`, nextStep: `Next ${long}`, completed: [long, long, long, long] });
+
+    const text = await summary(now);
+    expect(estimateTokens(text)).toBeLessThanOrEqual(SUMMARY_TOKENS);
+    expect(stopped.filter((one) => text.includes(`context_resolve with id ${one.identity.sessionId}`)).length).toBeGreaterThanOrEqual(1);
+    expect(text).toContain('Do not start again from zero');
+    expect(text).toMatch(/and \d+ more held files/);
+    expect(text).toMatch(/omitted: \d+ lower-priority items/);
   });
 });
 

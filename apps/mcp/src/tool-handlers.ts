@@ -1,13 +1,27 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { HandoffManager, PlaceholderManager, describeOthers, leaseBlockers, resolveResource, taskOf } from '@context-workspace/runtime';
-import type { ConflictAction, DetectedConflict, WriteResult } from '@context-workspace/runtime';
+import {
+  HandoffManager,
+  PlaceholderManager,
+  describeOthers,
+  describeUnfinished,
+  identityFromSession,
+  isAbandoned,
+  isGone,
+  leaseBlockers,
+  noteToldOfStops,
+  resolveResource,
+  sessionsOfWork,
+  taskOf,
+  unfinishedWork,
+} from '@context-workspace/runtime';
+import type { ConflictAction, DetectedConflict, Unfinished, WriteResult } from '@context-workspace/runtime';
 import { LEASE_DEFAULT_TTL_MS } from '@context-workspace/database';
-import type { LocalLease } from '@context-workspace/database';
+import type { LocalLease, LocalSession } from '@context-workspace/database';
 import type { ActiveConflict } from '@context-workspace/context-compiler';
 import type { ContextObject, ContextObjectType } from '@context-workspace/protocol';
 import { DEFAULT_FILTER_CONFIG, SecretFilter } from '@context-workspace/security';
-import { parseResource, relateResources } from '@context-workspace/shared';
+import { oneLine, parseResource, relateResources } from '@context-workspace/shared';
 import type { LocalAgentContext } from './local-agent-context.js';
 import { claimedResources } from './notices.js';
 
@@ -90,16 +104,16 @@ function conflictLines(conflicts: DetectedConflict[]): string[] {
 
 // ---------------------------------------------------------------- report_*
 
-/** My plans that are still open, also those without files. */
-function myIntents(ctx: LocalAgentContext): ContextObject[] {
+/** The plans of a session that are still open, also those without files. */
+function openPlans(ctx: LocalAgentContext, sessionId: string): ContextObject[] {
   return ctx.runtime.objects
     .list({ repositoryId: ctx.repo.repositoryId, types: ['INTENT'], statuses: ['active'], limit: 500 })
-    .filter((object) => object.provenance.sessionId === ctx.identity.sessionId);
+    .filter((object) => object.provenance.sessionId === sessionId);
 }
 
 /** A new plan for all the files of an older one replaces it. */
 function closeReplaced(ctx: LocalAgentContext, resources: string[], newId: string): void {
-  for (const { id, content } of myIntents(ctx)) {
+  for (const { id, content } of openPlans(ctx, ctx.identity.sessionId)) {
     const planned = content.kind === 'intent' ? content.resources ?? [] : [];
     if (id !== newId && planned.length > 0 && planned.every((resource) => resources.includes(resource))) resolveObject(ctx, id);
   }
@@ -117,6 +131,7 @@ const reportIntent: ToolHandler = (ctx, args, now) => {
   );
   if (isFailure(write)) return write;
   closeReplaced(ctx, resources, createdId(write));
+  ctx.runtime.rawSessions.reopenWork(ctx.identity.sessionId);
   const task = taskOf(description);
   if (task !== undefined && ctx.runtime.rawSessions.getById(ctx.identity.sessionId)?.task === undefined) {
     ctx.runtime.rawSessions.setTask(ctx.identity.sessionId, task, now);
@@ -225,13 +240,13 @@ function myLeases(ctx: LocalAgentContext, now: number): LocalLease[] {
     .filter((lease) => lease.sessionId === ctx.identity.sessionId);
 }
 
-const blockedReason = Symbol('blocked lease reason');
+const blockedText = Symbol('blocked text');
 
-/** The reason with secrets redacted, or blockedReason when it must not be stored at all. */
-function filterReason(reason: string | undefined): string | undefined | typeof blockedReason {
-  if (reason === undefined) return undefined;
-  const result = secretFilter.filterContent(reason);
-  return result.blocked ? blockedReason : result.redacted;
+/** The text with secrets redacted, or blockedText when it must not be stored at all. */
+function filterSecrets(text: string | undefined): string | undefined | typeof blockedText {
+  if (text === undefined) return undefined;
+  const result = secretFilter.filterContent(text);
+  return result.blocked ? blockedText : result.redacted;
 }
 
 /** An agent that does not use these tools may have changed the file after this one read it. */
@@ -257,8 +272,8 @@ function acquireLease(ctx: LocalAgentContext, args: Record<string, unknown>, now
   const sessionId = ctx.identity.sessionId;
 
   // The reason is shown to every agent by context_conflicts, so it gets the same secret filter as events.
-  const reason = filterReason(str(args, 'reason'));
-  if (reason === blockedReason) return { isError: true, text: 'Not stored: the lease reason contains a secret' };
+  const reason = filterSecrets(str(args, 'reason'));
+  if (reason === blockedText) return { isError: true, text: 'Not stored: the lease reason contains a secret' };
 
   const found = ctx.conflicts.evaluate(repositoryId, sessionId, [resource], now);
   const refused = denial(found, confirmed);
@@ -398,16 +413,25 @@ const WORKING_TOGETHER = [
 /** Below this there is room for the shared context only. */
 const ROOM_FOR_RULES = 1000;
 
-/** Who else is at work, on what, and how to work with them. */
-function atWork(ctx: LocalAgentContext, task: string | undefined, now: number): string {
+function leftByOthers(ctx: LocalAgentContext, now: number): Unfinished {
+  const { repositoryId, rootPath } = ctx.repo;
+  return unfinishedWork(ctx.runtime, { repositoryId, mine: [ctx.identity.sessionId], folder: rootPath, now });
+}
+
+/** Who else is at work, on what, what was left midway, and how to work with them. */
+function atWork(ctx: LocalAgentContext, task: string | undefined, tokenBudget: number, now: number): string {
   const { repositoryId, rootPath } = ctx.repo;
   const others = describeOthers(ctx.runtime, { repositoryId, mine: [ctx.identity.sessionId], folder: rootPath, now });
+  // Half of the budget, at about four characters for a token.
+  const found = leftByOthers(ctx, now);
+  const unfinished = describeUnfinished(found, now, tokenBudget * 2);
   ctx.notices.tasksShown(now);
+  noteToldOfStops(ctx.runtime, [ctx.identity.sessionId], found, now);
+  const alone = `No other agent is at work on this project now${found.works.length > 0 ? ', but there is unfinished work, see below' : ''}.`;
   return [
     `You are ${ctx.identity.label}.`,
-    ...(others.length > 0
-      ? ['Other agents at work on this project now:', ...others]
-      : ['No other agent is at work on this project now. One may start at any time: later answers will tell you.']),
+    ...(others.length > 0 ? ['Other agents at work on this project now:', ...others] : [`${alone} One may start at any time: later answers will tell you.`]),
+    ...unfinished,
     ...(task !== undefined ? [`They are told that you are working on: ${task}`] : []),
     ...WORKING_TOGETHER,
   ].join('\n');
@@ -423,7 +447,7 @@ const current: ToolHandler = async (ctx, args, now) => {
 
   const announced = taskOf(task ?? '');
   if (announced !== undefined) ctx.runtime.rawSessions.setTask(sessionId, announced, now);
-  const head = tokenBudget < ROOM_FOR_RULES ? '' : `${atWork(ctx, announced, now)}\n\n`;
+  const head = tokenBudget < ROOM_FOR_RULES ? '' : `${atWork(ctx, announced, tokenBudget, now)}\n\n`;
   const room = tokenBudget - Math.ceil(head.length / 4);
 
   const mine = claimedResources(ctx.conflicts, repositoryId, sessionId, now);
@@ -452,6 +476,10 @@ const current: ToolHandler = async (ctx, args, now) => {
     }
   }
 
+  // Related objects are retrieved whatever became of them. The plan of an agent that is gone is told in the opening.
+  const isWanted = (object: ContextObject): boolean =>
+    object.type !== 'INTENT' || (object.status === 'active' && (head === '' || !isAbandoned(ctx.runtime, object)));
+
   const session = ctx.runtime.rawSessions.requireById(sessionId);
   const compiled = await ctx.runtime.context.assemble(
     session,
@@ -463,7 +491,7 @@ const current: ToolHandler = async (ctx, args, now) => {
       ...(task !== undefined ? { task } : {}),
       ...(resource !== undefined ? { resources: [resource] } : {}),
     },
-    { maxTokens: room, conflicts, required },
+    { maxTokens: room, conflicts, required, select: (candidates) => candidates.filter(({ object }) => isWanted(object)) },
   );
   const empty = compiled.includedObjectIds.length === 0 && compiled.omittedCount === 0 && conflicts.length === 0;
   return { text: `${head}${empty ? 'Nothing is recorded about this project yet.' : compiled.serialized}` };
@@ -526,8 +554,29 @@ export function formatHandoff(handoffs: HandoffManager, obj: ContextObject): str
 }
 
 /** True when the resolution was stored. */
-function resolveObject(ctx: LocalAgentContext, id: string): boolean {
-  return ctx.writer.write('context.resolved', { kind: 'context.resolved', objectId: id }).ok;
+function resolveObject(ctx: LocalAgentContext, id: string, resolution?: string): boolean {
+  return ctx.writer.write('context.resolved', { kind: 'context.resolved', objectId: id, ...(resolution !== undefined ? { resolution } : {}) }).ok;
+}
+
+/** Closes the work of the session and of those it went on from, with their plans. Returns how many plans stayed open. */
+function closeWork(ctx: LocalAgentContext, session: LocalSession, now: number, resolution?: string): number {
+  let unclosed = 0;
+  for (const { id } of sessionsOfWork(ctx.runtime, ctx.repo.repositoryId, session, now)) {
+    for (const plan of openPlans(ctx, id)) if (!resolveObject(ctx, plan.id, resolution)) unclosed += 1;
+    ctx.runtime.rawSessions.closeWork(id, now);
+  }
+  return unclosed;
+}
+
+/** An agent that has just finished what another one left is the only one who knows that it is finished. */
+function reminder(ctx: LocalAgentContext, now: number): string {
+  const { works } = leftByOthers(ctx, now);
+  if (works.length === 0) return '';
+  const lines = works.map(({ session, plan }) => {
+    const doing = oneLine(session.task ?? plan?.text ?? '', 200);
+    return `- ${identityFromSession(session).label}: ${doing} (id ${session.id})`;
+  });
+  return ['\nSTILL LISTED AS UNFINISHED, from agents that are gone:', ...lines, 'If your work covered one of these, close it now: context_resolve with its id.'].join('\n');
 }
 
 const handoff: ToolHandler = (ctx, args, now) => {
@@ -559,8 +608,7 @@ const handoff: ToolHandler = (ctx, args, now) => {
   if (isFailure(write)) return write;
 
   // Only after the handoff is stored: resolve my live intents and free my leases.
-  let unclosed = 0;
-  for (const { id } of myIntents(ctx)) if (!resolveObject(ctx, id)) unclosed += 1;
+  const unclosed = closeWork(ctx, ctx.runtime.rawSessions.requireById(sessionId), now);
   const released = ctx.runtime.leases.release(repositoryId, sessionId, now);
   for (const lease of released) leaseEvent(ctx, lease, 'released');
   ctx.runtime.rawSessions.noteTurn(sessionId, 'ended', now);
@@ -573,12 +621,41 @@ const handoff: ToolHandler = (ctx, args, now) => {
   const object = write.objects[0];
   const compact = object !== undefined ? formatHandoff(handoffs, object) : '';
   const warning = unclosed > 0 ? `\nWARNING: ${String(unclosed)} intent(s) could not be closed` : '';
-  return { text: `Handoff created [${createdId(write)}]\n${compact}${redactionNote(write)}${freed}${warning}` };
+  return { text: `Handoff created [${createdId(write)}]\n${compact}${redactionNote(write)}${freed}${warning}${reminder(ctx, now)}` };
 };
 
-const resolve: ToolHandler = (ctx, args) => {
+/** The id that unfinished work is listed under is the one of its session. */
+function resolveWork(ctx: LocalAgentContext, session: LocalSession, resolution: string | undefined, now: number): ToolResult {
+  const { label } = identityFromSession(session);
+  if (session.id === ctx.identity.sessionId) {
+    return { isError: true, text: `Cannot resolve [${session.id}]: this is your own work. Hand it over with context_handoff.` };
+  }
+  if (!isGone(session)) {
+    return { isError: true, text: `Cannot resolve [${session.id}]: ${label} may still be running, and only it can hand over its work.` };
+  }
+  if (session.workClosedAt !== undefined) return { text: `The work of ${label} [${session.id}] was closed before.` };
+  const how = filterSecrets(resolution);
+  if (how === blockedText) return { isError: true, text: 'Not stored: the resolution contains a secret' };
+  const plans = openPlans(ctx, session.id).length;
+  const unclosed = closeWork(ctx, session, now, how);
+  const warning = unclosed > 0 ? `\nWARNING: ${String(unclosed)} plan(s) could not be closed` : '';
+  return {
+    text: `Closed the unfinished work of ${label} [${session.id}], with ${String(plans)} open plan(s). It is no longer listed. No file was changed.${warning}`,
+  };
+}
+
+/** A session of this repository, or undefined. */
+function ownSession(ctx: LocalAgentContext, id: string): LocalSession | undefined {
+  const session = ctx.runtime.rawSessions.getById(id);
+  if (session === undefined) return undefined;
+  return ctx.runtime.capsules.getById(session.capsuleId)?.repositoryId === ctx.repo.repositoryId ? session : undefined;
+}
+
+const resolve: ToolHandler = (ctx, args, now) => {
   const id = str(args, 'id') ?? '';
   const obj = ownObject(ctx, id);
+  const session = obj === undefined ? ownSession(ctx, id) : undefined;
+  if (session !== undefined) return resolveWork(ctx, session, str(args, 'resolution'), now);
   if (obj === undefined) return { isError: true, text: `Cannot resolve [${id}]: no such object in this repository` };
   if (!RESOLVABLE_TYPES.includes(obj.type)) {
     return {

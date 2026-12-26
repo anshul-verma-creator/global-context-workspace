@@ -1,4 +1,13 @@
-import { describeOthers, identityFromSession, openExistingRepoStore, resolveRepoIdentity } from '@context-workspace/runtime';
+import {
+  describeOthers,
+  describeUnfinished,
+  identityFromSession,
+  isAbandoned,
+  noteToldOfStops,
+  openExistingRepoStore,
+  resolveRepoIdentity,
+  unfinishedWork,
+} from '@context-workspace/runtime';
 import type { RepoStore } from '@context-workspace/runtime';
 import type { ContextObject, ContextObjectType } from '@context-workspace/protocol';
 import type { ScoredCandidate } from '@context-workspace/retrieval';
@@ -10,6 +19,10 @@ import type { ClientProcess } from './client-sessions.js';
 /** For the whole summary. Every session pays this, so it holds the essentials; the tools have the rest. */
 export const SUMMARY_TOKENS = 1000;
 
+/** For what comes before the entries of the store, so that the newest handoff and a decision still fit behind it. */
+const HEAD_TOKENS = 700;
+/** Of the head, in characters. The first entry always comes whole. */
+const UNFINISHED_ROOM = 1600;
 // Together these keep the opening, the leases and the handoff below the budget, whatever is stored.
 const MAX_LEASES = 8;
 const MAX_OTHERS = 4;
@@ -69,15 +82,23 @@ function select(candidates: ScoredCandidate[]): ScoredCandidate[] {
   });
 }
 
-function leaseLines({ repo, runtime }: RepoStore, now: number): string[] {
+/** As many of the lines, in their order, as fit. */
+function fitting(lines: string[], tokens: number): string[] {
+  let count = 0;
+  while (count < lines.length && estimateTokens(lines.slice(0, count + 1).join('\n')) <= tokens) count += 1;
+  return lines.slice(0, count);
+}
+
+function leaseLines({ repo, runtime }: RepoStore, now: number, tokens: number): string[] {
   const leases = runtime.leases.listActive(repo.repositoryId, now);
   if (leases.length === 0) return [];
-  const lines = leases.slice(0, MAX_LEASES).map((lease) => {
+  const all = leases.slice(0, MAX_LEASES).map((lease) => {
     const file = oneLine(lease.resource, Infinity);
     // The end of a path says more than its start.
     const name = file.length > MAX_PATH ? `...${file.slice(3 - MAX_PATH)}` : file;
     return `  ${name}  held by ${oneLine(lease.holderLabel, MAX_LABEL)} until ${new Date(lease.expiresAt).toISOString()}`;
   });
+  const lines = fitting(all, tokens);
   const more = leases.length - lines.length;
   return ['Files being changed:', ...lines, ...(more > 0 ? [`  and ${String(more)} more held files`] : [])];
 }
@@ -94,27 +115,31 @@ function opening(store: RepoStore, me: ClientProcess, now: number): string[] {
 
 async function summarise(store: RepoStore, me: ClientProcess, now: number): Promise<string> {
   const { repo, runtime } = store;
-  const leases = leaseLines(store, now);
-  const others = describeOthers(runtime, {
-    repositoryId: repo.repositoryId,
-    mine: mySessions(store, me).map((session) => session.id),
-    folder: repo.rootPath,
-    now,
-    busyOnly: true,
-  }).slice(0, MAX_OTHERS);
-  const news = [...(others.length > 0 ? ['Other agents at work now:', ...others] : []), ...leases];
-  const head = [...opening(store, me, now), ...news].join('\n');
+  const mine = mySessions(store, me).map((session) => session.id);
+  const at = { repositoryId: repo.repositoryId, mine, folder: repo.rootPath, now };
+  const intro = opening(store, me, now);
+  const left = (lines: string[]): number => HEAD_TOKENS - estimateTokens([...intro, ...lines].join('\n'));
+
+  const found = unfinishedWork(runtime, { ...at, nativeSessionId: me.nativeSessionId });
+  const unfinished = describeUnfinished(found, now, UNFINISHED_ROOM);
+  noteToldOfStops(runtime, mine, found, now);
+  const others = fitting(describeOthers(runtime, { ...at, busyOnly: true }).slice(0, MAX_OTHERS), left(unfinished));
+  const agents = [...unfinished, ...(others.length > 0 ? ['Other agents at work now:', ...others] : [])];
+  const news = [...agents, ...leaseLines(store, now, left(agents))];
+  const head = [...intro, ...news].join('\n');
+  // Those that matter are told with the unfinished work.
+  const selectRest = (candidates: ScoredCandidate[]): ScoredCandidate[] => select(candidates.filter(({ object }) => !isAbandoned(runtime, object)));
   const { serialized, includedObjectIds, omittedCount } = await runtime.context.assembleQuery(
     { workspaceId: 'local', repositoryId: repo.repositoryId, types: TYPES, now, candidateLimit: CANDIDATES },
-    { maxTokens: SUMMARY_TOKENS - estimateTokens(`${head}\n`), select },
+    { maxTokens: SUMMARY_TOKENS - estimateTokens(`${head}\n`), select: selectRest },
   );
   if (includedObjectIds.length > 0 || omittedCount > 0) return `${head}\n${serialized}`;
   return news.length > 0 ? head : '';
 }
 
 /**
- * What a new session should know about this repository, or an empty string. It only reads, and works
- * for a client whose own session is not in the store yet.
+ * What a new session should know about this repository, or an empty string. It also works for a client whose own
+ * session is not in the store yet.
  */
 export async function sessionSummary(input: {
   /** Where the client was started; its MCP server uses the same folder. */

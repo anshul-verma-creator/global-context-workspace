@@ -236,7 +236,7 @@ export function canonicalToolName(name: string): string | undefined {
   return TOOL_NAMES.has(candidate) ? candidate : undefined;
 }
 
-/** For a server that was started outside a project, so that every call has to name one. */
+/** For a server that is not bound to one project, so that every call has to name one. */
 export function withProject(tool: ToolDef): ToolDef {
   const project: JsonPropertySchema = {
     type: 'string',
@@ -255,7 +255,7 @@ export function withProject(tool: ToolDef): ToolDef {
 }
 
 export const PROJECT_INSTRUCTIONS =
-  'This server was started outside a project. Pass `project`, the absolute path of the top folder of the project you are working in, with every call. If you work in a git worktree of your own, pass the folder of that one: others then know where your files are.';
+  'This server serves all projects of your app. Pass `project`, the absolute path of the top folder of the project you are working in, with every call. If you work in a git worktree of your own, pass the folder of that one: others then know where your files are.';
 
 export const LOCAL_SERVER_INSTRUCTIONS = `When working on a repository connected to this Context Workspace MCP server, use the context tools as a standard part of normal development workflow:
 - Before making substantial code changes or starting a new task, call context_current or context_search to retrieve shared project decisions, conventions, active tasks, and context left by other agents.

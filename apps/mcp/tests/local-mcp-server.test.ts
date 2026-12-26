@@ -916,6 +916,30 @@ describe('startup', () => {
       expect(content[0]?.text).toMatch(/^BLOCKED: antigravity \(eve\)/);
     });
 
+    it('asks Antigravity for the project also when it was started in one, and no other client', async () => {
+      const startedIn = async (clientName: string): Promise<{ required: string[]; instructions: string; opened: string[] }> => {
+        const folders: string[] = [];
+        const bound = new LocalMcpServer(
+          (name, projectDir) => {
+            folders.push(projectDir ?? repo);
+            return openLocalAgentContext({ cwd: projectDir ?? repo, env: { CONTEXT_HOME: home, CONTEXT_USER: 'eve' }, ...(name !== undefined ? { clientName: name } : {}) });
+          },
+          () => clock.now(),
+        );
+        servers.push(bound);
+        const { instructions } = (await raw(bound, 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: clientName } })).result as { instructions: string };
+        const { tools } = (await raw(bound, 'tools/list')).result as { tools: { name: string; inputSchema: { required?: string[] } }[] };
+        await raw(bound, 'tools/call', { name: 'context_current', arguments: tools[0]?.inputSchema.required?.includes('project') === true ? { project: other } : {} });
+        return { required: tools.find((tool) => tool.name === 'context_current')?.inputSchema.required ?? [], instructions, opened: folders };
+      };
+      const antigravity = await startedIn('antigravity-client');
+      expect(antigravity).toMatchObject({ required: ['project'], opened: [other] });
+      expect(antigravity.instructions).toContain('Pass `project`');
+      const claude = await startedIn('claude-code');
+      expect(claude).toMatchObject({ required: [], opened: [repo] });
+      expect(claude.instructions).not.toContain('Pass `project`');
+    });
+
     it('has one session for a repository, whichever of its folders is named', async () => {
       const inside = path.join(repo, 'src');
       fs.mkdirSync(inside, { recursive: true });

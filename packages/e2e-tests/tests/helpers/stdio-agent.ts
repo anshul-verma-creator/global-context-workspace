@@ -67,6 +67,8 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
     stderr += chunk;
   });
 
+  // One server of Antigravity serves all projects, so its agents name theirs with every call.
+  const project = opts.clientName.startsWith('antigravity') ? { project: opts.cwd } : {};
   const nonJsonStdout: string[] = [];
   const pending = new Map<number, Pending>();
   let nextId = 1;
@@ -163,7 +165,7 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
     nonJsonStdout,
     exited,
     async call(tool, args): Promise<CallResult> {
-      const res = await request(tool, 'tools/call', { name: tool, arguments: args });
+      const res = await request(tool, 'tools/call', { name: tool, arguments: { ...project, ...args } });
       if (res['error'] !== undefined) {
         throw new Error(`${tool}: JSON-RPC error ${JSON.stringify(res['error'])}\nstderr: ${stderr}`);
       }

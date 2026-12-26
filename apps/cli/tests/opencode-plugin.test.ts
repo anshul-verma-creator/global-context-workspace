@@ -3,15 +3,21 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import vm from 'node:vm';
 import { installOpencodePlugin, opencodePluginFile } from '../src/install-opencode-plugin.js';
 
 type Hook = (input: Record<string, unknown>, output: Record<string, unknown>) => Promise<void>;
 type Plugin = Record<'event' | 'chat.message' | 'experimental.chat.system.transform' | 'tool.execute.before' | 'tool.execute.after', Hook>;
 
+/** Node's own import, as in OpenCode. The one of the test runner fails on a path with a space or a tilde. */
+const load = vm.runInThisContext('(url) => import(url)', {
+  importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER,
+}) as (url: string) => Promise<unknown>;
+
 let home: string;
 let asked: string;
 beforeEach(() => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-opencode-'));
+  home = fs.mkdtempSync(path.join(os.tmpdir(), "ctx it's ~1 opencode "));
   asked = path.join(home, 'asked.jsonl');
 });
 afterEach(() => {
@@ -20,8 +26,7 @@ afterEach(() => {
 
 /** The plugin as OpenCode loads it, with a stand-in for the `context` command that gives this answer. */
 async function plugin(answer: string | undefined): Promise<Plugin> {
-  const cliPath = path.join(home, "it's here", 'cli.mjs');
-  fs.mkdirSync(path.dirname(cliPath), { recursive: true });
+  const cliPath = path.join(home, 'cli.mjs');
   if (answer !== undefined) {
     fs.writeFileSync(
       cliPath,
@@ -32,7 +37,7 @@ async function plugin(answer: string | undefined): Promise<Plugin> {
   installOpencodePlugin({ file, cliPath });
   const copy = file.replace(/\.js$/, `-${String(Math.random()).slice(2)}.mjs`); // a fresh module each time
   fs.copyFileSync(file, copy);
-  const module = (await import(/* @vite-ignore */ pathToFileURL(copy).href)) as Record<string, (input: { directory: string }) => Promise<Plugin>>;
+  const module = (await load(pathToFileURL(copy).href)) as Record<string, (input: { directory: string }) => Promise<Plugin>>;
   const make = module['ContextWorkspace'];
   if (make === undefined || Object.keys(module).length !== 1) throw new Error('OpenCode runs every export as a plugin');
   return make({ directory: '/shop' });

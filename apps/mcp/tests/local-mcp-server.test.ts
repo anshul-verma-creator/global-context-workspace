@@ -642,6 +642,28 @@ describe('notices', () => {
     expect((await call(a, 'context_report_intent', { intent: 'x', targetResources: ['a.ts'] })).notices).toBeUndefined();
   });
 
+  it('a new plan replaces my older one for the same files, and a handoff closes the rest', async () => {
+    const plans = async (): Promise<string[]> => {
+      const { liveIntents } = JSON.parse((await call(b, 'context_conflicts', {})).text) as { liveIntents: { description: string; resource: string }[] };
+      return liveIntents.map((claim) => `${claim.description}: ${claim.resource}`).sort();
+    };
+    const plan = async (intent: string, ...targetResources: string[]): Promise<void> => {
+      await call(a, 'context_report_intent', { intent, targetResources });
+      await new Promise((resolve) => setTimeout(resolve, 5)); // the newer one wins, so they need different times
+    };
+    await plan('plan one', 'a.ts', 'b.ts');
+    await plan('plan two', 'a.ts', 'b.ts', 'c.ts');
+    expect(await plans()).toEqual(['plan two: a.ts', 'plan two: b.ts', 'plan two: c.ts']);
+    expect((await call(b, 'context_current', {})).text).not.toContain('plan one');
+    await plan('plan three', 'c.ts', 'd.ts');
+    expect(await plans()).toEqual(['plan three: c.ts', 'plan three: d.ts', 'plan two: a.ts', 'plan two: b.ts']);
+
+    await call(a, 'context_report_intent', { intent: 'think about names' });
+    await call(a, 'context_handoff', { action: 'create', summary: 'all done here' });
+    expect(await plans()).toEqual([]);
+    expect((await call(b, 'context_current', {})).text).not.toMatch(/plan two|plan three|think about names/);
+  });
+
   it('A never hears about its own writes', async () => {
     await call(a, 'context_report_decision', { decision: 'my own decision' });
     expect((await call(a, 'context_search', { query: 'anything' })).notices).toBeUndefined();

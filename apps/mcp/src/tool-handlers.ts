@@ -90,6 +90,21 @@ function conflictLines(conflicts: DetectedConflict[]): string[] {
 
 // ---------------------------------------------------------------- report_*
 
+/** My plans that are still open, also those without files. */
+function myIntents(ctx: LocalAgentContext): ContextObject[] {
+  return ctx.runtime.objects
+    .list({ repositoryId: ctx.repo.repositoryId, types: ['INTENT'], statuses: ['active'], limit: 500 })
+    .filter((object) => object.provenance.sessionId === ctx.identity.sessionId);
+}
+
+/** A new plan for all the files of an older one replaces it. */
+function closeReplaced(ctx: LocalAgentContext, resources: string[], newId: string): void {
+  for (const { id, content } of myIntents(ctx)) {
+    const planned = content.kind === 'intent' ? content.resources ?? [] : [];
+    if (id !== newId && planned.length > 0 && planned.every((resource) => resources.includes(resource))) resolveObject(ctx, id);
+  }
+}
+
 const reportIntent: ToolHandler = (ctx, args, now) => {
   const description = str(args, 'intent') ?? '';
   const resources = resourcePaths(ctx, strings(args, 'targetResources'));
@@ -101,6 +116,7 @@ const reportIntent: ToolHandler = (ctx, args, now) => {
     }),
   );
   if (isFailure(write)) return write;
+  closeReplaced(ctx, resources, createdId(write));
   const task = taskOf(description);
   if (task !== undefined && ctx.runtime.rawSessions.getById(ctx.identity.sessionId)?.task === undefined) {
     ctx.runtime.rawSessions.setTask(ctx.identity.sessionId, task, now);
@@ -374,6 +390,7 @@ const conflictsTool: ToolHandler = (ctx, args, now) => {
 const WORKING_TOGETHER = [
   'How to work with them:',
   '- Never make a second version of something another agent is building. Use its code, or work on your other parts until it is there.',
+  '- When you need finished files from its copy of the project, copy them with a command. Do not write them again.',
   '- Before you edit a file, call context_lease (action acquire). BLOCKED means: do not edit that file.',
   '- Announce the files you will change with context_report_intent, and what others need to know, such as names and types, with context_report_decision.',
   '- When you are done, call context_handoff.',
@@ -542,16 +559,11 @@ const handoff: ToolHandler = (ctx, args, now) => {
   if (isFailure(write)) return write;
 
   // Only after the handoff is stored: resolve my live intents and free my leases.
-  const intentIds = new Set(
-    ctx.conflicts
-      .claims(repositoryId, now)
-      .filter((claim) => claim.kind === 'intent' && claim.sessionId === sessionId)
-      .map((claim) => claim.id),
-  );
   let unclosed = 0;
-  for (const id of intentIds) if (!resolveObject(ctx, id)) unclosed += 1;
+  for (const { id } of myIntents(ctx)) if (!resolveObject(ctx, id)) unclosed += 1;
   const released = ctx.runtime.leases.release(repositoryId, sessionId, now);
   for (const lease of released) leaseEvent(ctx, lease, 'released');
+  ctx.runtime.rawSessions.noteTurn(sessionId, 'ended', now);
   // Without this line an agent believes it still holds the file and edits it unchecked.
   const freed =
     released.length > 0

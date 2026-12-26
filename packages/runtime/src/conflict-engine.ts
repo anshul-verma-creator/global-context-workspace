@@ -100,7 +100,9 @@ export class ConflictEngine {
       statuses: ['active'],
       limit: 500,
     });
-    for (const obj of intents) {
+    // An agent that announces a new plan for a file does not follow its older one for it any more.
+    const planned = new Set<string>();
+    for (const obj of [...intents].sort((a, b) => b.createdAt - a.createdAt)) {
       if (obj.validUntil === undefined || obj.validUntil <= now) continue;
       if (obj.content.kind !== 'intent') continue;
       const { description, resources } = obj.content;
@@ -111,11 +113,14 @@ export class ConflictEngine {
         } catch {
           continue;
         }
+        const sessionId = obj.provenance.sessionId ?? obj.id;
+        if (planned.has(`${sessionId} ${resource}`)) continue;
+        planned.add(`${sessionId} ${resource}`);
         out.push({
           kind: 'intent',
           id: obj.id,
           resource,
-          sessionId: obj.provenance.sessionId ?? obj.id,
+          sessionId,
           holderLabel: obj.provenance.description ?? 'unknown agent',
           since: obj.createdAt,
           expiresAt: obj.validUntil,

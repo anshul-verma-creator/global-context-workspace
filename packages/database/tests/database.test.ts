@@ -293,6 +293,26 @@ describe('SessionsStore', () => {
     expect([idleAt(50), idleAt(51)]).toEqual([false, true]);
   });
 
+  it('counts a session as working in a turn and for three minutes after a sign of life, but not once the turn is over', () => {
+    const minutes = (n: number): number => n * 60_000;
+    const { id, startedAt } = store.create({ capsuleId, userId: 'u', deviceId: 'd' });
+    const workingAt = (at: number): boolean => store.isWorking(store.requireById(id), startedAt + minutes(at));
+    expect(workingAt(0)).toBe(false); // connected, but nobody asked it anything
+
+    store.noteActivity(id, startedAt);
+    expect([workingAt(2), workingAt(3)]).toEqual([true, false]);
+    store.noteTurn(id, 'started', startedAt + minutes(10));
+    expect(workingAt(20)).toBe(true);
+    store.noteTurn(id, 'ended', startedAt + minutes(20));
+    expect(workingAt(20)).toBe(false);
+    store.noteActivity(id, startedAt + minutes(21));
+    expect(workingAt(22)).toBe(true);
+
+    store.updateStatus(id, 'ended');
+    store.noteActivity(id, startedAt + minutes(23));
+    expect(store.requireById(id).status).toBe('ended');
+  });
+
   it('multiple sessions can exist simultaneously in same capsule', () => {
     store.create({ capsuleId, userId: 'u1', deviceId: 'd1' });
     store.create({ capsuleId, userId: 'u2', deviceId: 'd2' });

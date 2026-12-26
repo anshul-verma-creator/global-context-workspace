@@ -21,7 +21,8 @@ export const EDIT_TOOLS = ['apply_patch', 'create', 'edit', 'str_replace_editor'
 export const HOW_IT_WORKS =
   'Other AI agents may be working on this project too. A file you edit is reserved for you automatically, and an edit of a ' +
   'file another agent holds is refused. Never make a second version of something another agent is building: use its code, ' +
-  'or work on your other parts until it is there. For the rest there are the context-workspace tools (use tool search if you do not see them): ' +
+  'or work on your other parts until it is there. When you need finished files from its copy of the project, copy them with a command, ' +
+  'do not write them again. For the rest there are the context-workspace tools (use tool search if you do not see them): ' +
   'record a decision others should follow, such as a name they need, with context_report_decision, and what you did and what is left with ' +
   'context_handoff when you finish a larger task.';
 

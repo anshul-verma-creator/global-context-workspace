@@ -66,7 +66,7 @@ describe('others at work', () => {
     const lines = others(me, now);
     expect(lines).toHaveLength(2);
     expect(lines.find((line) => line.includes('(ada)'))).toMatch(
-      /^- cursor \(ada\) #.{4}: Build the posting logic; changing src\/engine\.ts; in its own copy of the project, \/worktrees\/returns: read its new code there$/,
+      /^- cursor \(ada\) #.{4}: Build the posting logic; changing src\/engine\.ts; in its own copy of the project, \/worktrees\/returns: read its new code there, and take over finished files with a copy command$/,
     );
     expect(lines.find((line) => line.includes('(bob)'))).toMatch(/: has not said what it is working on$/);
     expect(others(bob).join()).not.toContain('(bob)');

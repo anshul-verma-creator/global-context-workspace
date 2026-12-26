@@ -5,6 +5,8 @@ import { generateId, nowMs, StorageError, NotFoundError } from '@context-workspa
 const SESSION_IDLE_MS = 10 * 60_000;
 /** A turn may read or think for a while without a sign. One the user interrupts never reports its end. */
 const SESSION_TURN_MS = 30 * 60_000;
+/** After a sign of life a session counts as working for this long: an agent reads and thinks between two calls. */
+const SESSION_WORKING_MS = 3 * 60_000;
 
 /**
  * Session record — one execution inside a capsule.
@@ -20,6 +22,7 @@ export interface LocalSession {
   hostPid?: number;
   /** The server process of this session. Once it has ended, nobody works in the session any more. */
   serverProcess?: string;
+  /** 'idle' between two turns, for clients that report them. */
   status: 'active' | 'idle' | 'ended';
   startedAt: number;
   /** From then on nobody seems to work in it, although its client may still run. Absent before its first sign of life. */
@@ -197,17 +200,22 @@ export class SessionsStore {
     return (session.activeUntil ?? session.startedAt + SESSION_IDLE_MS) <= now;
   }
 
+  /** In a turn, or it gave a sign of life a moment ago. */
+  isWorking(session: LocalSession, now: number): boolean {
+    return session.status === 'active' && session.activeUntil !== undefined && session.activeUntil - now > SESSION_IDLE_MS - SESSION_WORKING_MS;
+  }
+
   /** A sign of life, such as a tool call. It never shortens the time a turn was given. */
   noteActivity(id: string, now: number): void {
     this.db
-      .prepare('UPDATE sessions SET active_until = MAX(COALESCE(active_until, 0), ?) WHERE id = ?')
+      .prepare("UPDATE sessions SET status = 'active', active_until = MAX(COALESCE(active_until, 0), ?) WHERE id = ? AND status != 'ended'")
       .run(now + SESSION_IDLE_MS, id);
   }
 
   noteTurn(id: string, turn: 'started' | 'ended', now: number): void {
     this.db
-      .prepare('UPDATE sessions SET active_until = ? WHERE id = ?')
-      .run(now + (turn === 'started' ? SESSION_TURN_MS : SESSION_IDLE_MS), id);
+      .prepare("UPDATE sessions SET status = ?, active_until = ? WHERE id = ? AND status != 'ended'")
+      .run(turn === 'started' ? 'active' : 'idle', now + (turn === 'started' ? SESSION_TURN_MS : SESSION_IDLE_MS), id);
   }
 
   /** The same task again is no news, so its time stays. */

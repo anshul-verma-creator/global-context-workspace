@@ -110,6 +110,7 @@ h1 { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .project footer button[aria-expanded='true'] { background: #4772b3; }
 .project footer ul { margin-top: 8px; padding: 0; list-style: none; }
 .project footer li { padding: 2px 0; overflow-wrap: anywhere; }
+.project footer li small { display: block; color: var(--soft); }
 .project footer time { margin-right: 8px; color: var(--soft); }
 
 @media (max-width: 760px) {

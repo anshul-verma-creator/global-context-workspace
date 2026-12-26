@@ -34,6 +34,8 @@ export interface SessionOpenParams {
   hostPid?: number;
   /** This process, as `thisProcess()` names it */
   serverProcess?: string;
+  /** The checkout the session works in */
+  folder?: string;
   /** Re-use an existing session ID instead of creating a new one */
   existingSessionId?: string;
 }
@@ -146,6 +148,7 @@ export class SessionManager {
       ...(params.nativeSessionId !== undefined ? { nativeSessionId: params.nativeSessionId } : {}),
       ...(params.hostPid !== undefined ? { hostPid: params.hostPid } : {}),
       ...(params.serverProcess !== undefined ? { serverProcess: params.serverProcess } : {}),
+      ...(params.folder !== undefined ? { folder: params.folder } : {}),
     });
 
     const rts: RuntimeSession = {

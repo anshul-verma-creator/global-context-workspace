@@ -57,6 +57,8 @@ export class SecretFilter {
     let blocked = false;
 
     for (const pattern of this.config.secretPatterns) {
+      // A global pattern starts where its last match ended, so one found before would hide the next.
+      pattern.pattern.lastIndex = 0;
       if (pattern.blockEvent === true && pattern.pattern.test(result)) {
         blocked = true;
         log.warn('Content blocked due to secret detection', { secretName: pattern.name });

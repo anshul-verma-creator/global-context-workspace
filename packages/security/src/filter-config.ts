@@ -103,14 +103,30 @@ export const DEFAULT_FILTER_CONFIG: FilterConfig = {
       redactWith: '[REDACTED:SLACK_TOKEN]',
     },
     {
+      name: 'Anthropic Key',
+      pattern: /sk-ant-[A-Za-z0-9\-_]{20,}/g,
+      redactWith: '[REDACTED:ANTHROPIC_KEY]',
+    },
+    {
+      // OpenAI, also project keys, and services that copied the format, such as OpenRouter.
       name: 'OpenAI Key',
-      pattern: /sk-[A-Za-z0-9]{48}/g,
+      pattern: /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}/g,
       redactWith: '[REDACTED:OPENAI_KEY]',
     },
     {
-      name: 'Anthropic Key',
-      pattern: /sk-ant-[A-Za-z0-9\-_]{90,}/g,
-      redactWith: '[REDACTED:ANTHROPIC_KEY]',
+      name: 'Google API Key',
+      pattern: /(?<![A-Za-z0-9])AIza[A-Za-z0-9_-]{30,}/g,
+      redactWith: '[REDACTED:GOOGLE_KEY]',
+    },
+    {
+      name: 'GitHub Fine-grained Token',
+      pattern: /github_pat_[A-Za-z0-9_]{20,}/g,
+      redactWith: '[REDACTED:GITHUB_TOKEN]',
+    },
+    {
+      name: 'Password in a sentence',
+      pattern: /\b(?:password|passwd|pwd|passcode)\s+is\s+(?=\S*\d)\S{6,}/gi,
+      redactWith: '[REDACTED:SECRET]',
     },
     {
       name: 'JWT',

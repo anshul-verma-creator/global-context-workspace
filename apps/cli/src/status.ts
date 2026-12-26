@@ -4,9 +4,9 @@ import {
   openExistingRepoStore,
   repoStorePath,
   resolveRepoIdentity,
+  runningSessions,
 } from '@context-workspace/runtime';
 import type { RepoStore } from '@context-workspace/runtime';
-import { runningSessions } from './agents.js';
 
 function iso(ms: number): string {
   return new Date(ms).toISOString();
@@ -19,7 +19,7 @@ function section(title: string, lines: string[]): string {
 function sections(store: RepoStore, now: number): string[] {
   const { repo, runtime } = store;
   const agents = runningSessions(runtime, repo.repositoryId).map(
-    (session) => `${identityFromSession(session).label}  since ${iso(session.startedAt)}`,
+    (session) => `${identityFromSession(session).label}  since ${iso(session.startedAt)}${session.task !== undefined ? `  ${session.task}` : ''}`,
   );
 
   const leases = runtime.leases

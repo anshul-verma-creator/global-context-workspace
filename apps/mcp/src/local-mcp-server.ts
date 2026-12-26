@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HandoffManager, PlaceholderManager, isProjectFolder, resolveRepoIdentity } from '@context-workspace/runtime';
-import { ValidationError, createLogger, nowMs } from '@context-workspace/shared';
+import { ValidationError, createLogger, nowMs, oneLine } from '@context-workspace/shared';
 import { validateArgs } from './arg-validation.js';
 import { MCP_RESOURCES } from './legacy-cloud-mcp-server.js';
 import type { JsonRpcRequest, JsonRpcResponse } from './legacy-cloud-mcp-server.js';
@@ -15,7 +15,7 @@ import {
   withProject,
 } from './tool-definitions.js';
 import { TOOL_HANDLERS } from './tool-handlers.js';
-import type { ToolDef } from './tool-definitions.js';
+import type { JsonObjectSchema, ToolDef } from './tool-definitions.js';
 import type { ToolResult } from './tool-handlers.js';
 
 const log = createLogger({ component: 'local-mcp-server' });
@@ -41,6 +41,14 @@ function errorResponse(id: string | number | null, code: number, message: string
  * outside any project and use it for all of them: then every call names its project (`projectPerCall`),
  * and each project gets a session when it is first named.
  */
+/** An agent that misnames an argument, such as the files of its plan, would think it was understood. */
+function ignoredArgs(tool: { inputSchema: JsonObjectSchema }, args: unknown): string[] {
+  const known = Object.keys(tool.inputSchema.properties);
+  const ignored = isRecord(args) ? Object.keys(args).filter((name) => !known.includes(name)) : [];
+  if (ignored.length === 0) return [];
+  return [`IGNORED: ${ignored.slice(0, 5).map((name) => oneLine(name, 40)).join(', ')}. This tool takes only: ${known.join(', ')}.`];
+}
+
 export class LocalMcpServer {
   private ctx: LocalAgentContext | undefined;
   /** With `projectPerCall`: by the folder as it was named. Two folders of one repository share a context. */
@@ -218,6 +226,7 @@ export class LocalMcpServer {
     }
 
     return this.toolResponse(id, result.text, result.isError === true, [
+      ...ignoredArgs(tool, params['arguments']),
       ...ctx.leaseWatch.drain(),
       ...this.collectNotices(ctx),
     ]);

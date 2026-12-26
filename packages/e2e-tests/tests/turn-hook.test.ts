@@ -41,15 +41,16 @@ afterEach(async () => {
 }, 30_000);
 
 describe('turn hook', { timeout: 30_000 }, () => {
-  it('keeps a session active during a turn and for ten minutes after it, and stores nothing of the prompt', async () => {
+  it('keeps a session active during a turn and for ten minutes after it, and stores one line of the request, without secrets', async () => {
     alice = await spawnAgent({ cwd: repo, home, user: 'alice', clientName: 'claude-code', env: { CLAUDE_CODE_SESSION_ID: 'alice' } });
-    expect(await hook('turn', { hook_event_name: 'UserPromptSubmit', prompt: 'a secret plan' })).toMatchObject(SILENT);
+    expect(await hook('turn', { hook_event_name: 'UserPromptSubmit', prompt: 'Connect the shop with password: hunter2xyz\nand a secret plan' })).toMatchObject(SILENT);
     expect(session().minutes).toBe(30);
-    expect(session().text).not.toContain('secret');
+    expect(session().text).toContain('"task":"Connect the shop with [REDACTED:SECRET]"');
+    expect(session().text).not.toMatch(/hunter2|secret plan/);
 
     expect(await hook('turn', { hook_event_name: 'Stop', last_assistant_message: 'a secret answer' })).toMatchObject(SILENT);
     expect(session().minutes).toBe(10);
-    expect(session().text).not.toContain('secret');
+    expect(session().text).not.toContain('secret answer');
   });
 
   it.each([

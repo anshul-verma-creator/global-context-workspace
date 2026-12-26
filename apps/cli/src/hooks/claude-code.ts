@@ -58,12 +58,12 @@ export function toolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number): 
   return '';
 }
 
-/** Notes when a turn starts and ends: only the time, not what was asked. Runs in the background and prints nothing. */
+/** Notes when a turn starts, with one line of what was asked, and when it ends. Runs in the background and prints nothing. */
 export function turn(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
   const input = parse(rawInput);
   const event = input['hook_event_name'];
   if (event === 'UserPromptSubmit' || event === 'Stop') {
-    recordTurn({ turn: event === 'Stop' ? 'ended' : 'started', ...client(input, env), env, now });
+    recordTurn({ turn: event === 'Stop' ? 'ended' : 'started', prompt: text(input['prompt']), ...client(input, env), env, now });
   }
   return '';
 }

@@ -91,7 +91,7 @@ The third hook, `tool-use`, notes the name of each plugin, connector or skill a 
 
 After each terminal command (`Bash` or `PowerShell`), also when it failed, `shell-changes` finds the files that changed while it ran and lets the session hold them like edited ones. It runs in the background. It cannot stop the command: if another agent holds one of the files, Claude is told afterwards. In a git repository it looks at uncommitted files that are not ignored; elsewhere at the first 5000 files, without dependency and build folders. It claims the 20 newest at most. It misses deleted files, and what a command left running in the background changes later. If you or another agent without a lease change a file in the same folder while the command runs, the command gets the credit.
 
-The `turn` hook notes when you send a message and when Claude has answered, so that the live view can leave out idle sessions. It keeps only the time, nothing of what was said, and runs in the background.
+The `turn` hook notes when you send a message and when Claude has answered, so that the live view can leave out idle sessions. It also keeps the first line of your request that says something, at most 200 characters, so that other agents hear what this one is building. Keys, tokens and passwords it recognises are taken out. The line stays in the store on your computer. It runs in the background.
 
 The edit check needs the MCP server above: it is how a session is recognised. If the check cannot do its job, the edit goes ahead and you see a message that it was not checked. Each edit takes about half a second longer. Files changed by terminal commands are not checked beforehand.
 
@@ -177,6 +177,23 @@ Add to `opencode.json` at the repository root. Run with OpenCode 1.18.30 on 2026
 }
 ```
 
+The model of OpenCode gets the instructions that come with the tools, but smaller models ignore them. Run this once, from the main checkout, so that nothing depends on the model, in every folder:
+
+```sh
+node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js install-hooks --opencode
+```
+
+It writes one file, `~/.config/opencode/plugins/context-workspace.js` (under `XDG_CONFIG_HOME` if you set it). Restart OpenCode afterwards. Delete that file to undo it. From then on:
+
+- An edit of a file another agent holds is refused, and the model is told who holds it. Otherwise OpenCode holds the file.
+- With every message the model is told who else is at work and on what, and what is recorded about the project. News of other agents is added below the result of a tool, at most every 15 seconds.
+- The other agents are told the first line of what you asked, as described for the `turn` hook above.
+- Files that a terminal command changed are held like edited ones, and the model is told when another agent holds one of them.
+
+If Node, this checkout or the store is missing or broken, OpenCode works as if the plugin were not there. All chats of one OpenCode count as one agent, so they do not block each other. It is written for the plugins of OpenCode 1; version 2 has others.
+
+Documentation used: https://opencode.ai/v1/docs/plugins/ (checked 2026-12-26).
+
 ### VS Code
 
 Put this in `.vscode/mcp.json` in the repository (or open "MCP: Open User Configuration" for your profile). The top-level key is `servers`, not `mcpServers`:
@@ -203,7 +220,7 @@ It writes `~/.copilot/hooks/context-workspace.json` (under `COPILOT_HOME` if you
 
 - Before the agent changes files, an edit of a file that another agent holds is refused, and the agent is told who holds it. A patch for several files is refused as a whole. Otherwise the chat holds the files, as in Claude Code. Two chats in one window count as two agents.
 - A new chat is told that others may be at work here, what they are doing, and what the tools are for.
-- The live view knows when a chat is active.
+- The live view and the other agents know when a chat is active, and the first line of what you asked, as described for the `turn` hook above.
 
 VS Code refuses every edit when such a hook fails. These are started so that they never report a failure: if Node, this checkout or the store is missing or broken, the edit goes ahead unchecked, without a message. Each edit, message and answer takes about half a second longer. Files changed by terminal commands are neither checked nor held, unlike in Claude Code. It works for the Copilot agent, not for the "Local", Claude or Codex choices in VS Code.
 
@@ -224,7 +241,7 @@ Put this in `~/.gemini/config/mcp_config.json`, without a `cwd`, then quit and r
 }
 ```
 
-Antigravity starts one server in its own program folder and uses it for every project. A server that starts in a program folder, your user folder or the top of a drive belongs to no project, so its tools ask for one more argument: `project`, the absolute path of the project's folder. The agent fills it in. Antigravity appears in the live view once it has used a tool in a project. All its chats in one project count as one agent, so they do not block each other.
+Antigravity starts one server in its own program folder and uses it for every project. A server that starts in a program folder, your user folder or the top of a drive belongs to no project, so its tools ask for one more argument: `project`, the absolute path of the project's folder. The agent fills it in. For a project in git, Antigravity can work in a copy of its own, a git worktree. Files in it do not collide with yours, but two agents can still build the same thing twice. So each agent is told what the others work on and in which folder. Antigravity appears in the live view once it has used a tool in a project. All its chats in one project count as one agent, so they do not block each other.
 
 Documentation used: https://antigravity.google/docs/mcp/?tab=ide (checked 2026-12-23).
 

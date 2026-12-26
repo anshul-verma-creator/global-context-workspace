@@ -2,7 +2,7 @@
 /**
  * The `context` command.
  *
- * STDOUT CONTRACT for `context hook`: only the JSON answer Claude Code or VS Code reads, or nothing.
+ * STDOUT CONTRACT for `context hook`: only the JSON answer its caller reads, or nothing.
  */
 
 // The runtime logs every store it opens; only problems are of interest here. Set before it is loaded.
@@ -12,18 +12,20 @@ const USAGE = `Usage: context <command>
 
   status                     agents, leases and intents in this repository
   live [--port <number>]     show every project agents work in, live, in a browser
-  install-hooks [--local | --user | --vscode]
+  install-hooks [--local | --user | --vscode | --opencode]
                              make Claude Code check every edit in this repository, and give
                              every new session its shared context;
                              --local writes .claude/settings.local.json, which is not shared;
                              --user covers every folder you use Claude Code in;
-                             --vscode does the same for the Copilot agent of VS Code, in every folder
+                             --vscode does the same for the Copilot agent of VS Code, in every folder;
+                             --opencode for OpenCode, in every folder
   hook pre-tool-use          check an edit; run by Claude Code, which passes JSON on stdin
   hook session-start         print the shared context for a new session; also run by Claude Code
   hook tool-use              note which plugin a session uses, for the live view; also run by Claude Code
   hook shell-changes         hold the files a terminal command changed; also run by Claude Code
   hook turn                  note when a session gets work and is done, for the live view; also run by Claude Code
   hook copilot-...           the same for VS Code: pre-tool-use, session-start, turn-started, turn-ended
+  hook opencode              the same for OpenCode; run by the plugin that install-hooks puts there
 `;
 
 /** Per hook event: its function in hooks/claude-code.ts, and what a failure meant for the user. */
@@ -74,6 +76,16 @@ async function copilotHook(event: keyof typeof COPILOT_HOOKS): Promise<void> {
   }
 }
 
+async function opencodeHook(): Promise<void> {
+  try {
+    const { readFileSync } = await import('node:fs');
+    const { opencode } = await import('./hooks/opencode.js');
+    process.stdout.write(await opencode(readFileSync(0, 'utf8'), process.env, Date.now()));
+  } catch (err) {
+    process.stderr.write(`context-workspace: ${String(err)}\n`);
+  }
+}
+
 async function status(): Promise<void> {
   const { statusText } = await import('./status.js');
   process.stdout.write(statusText({ cwd: process.cwd(), env: process.env, now: Date.now() }));
@@ -103,6 +115,13 @@ async function install(options: string[]): Promise<void> {
     process.stdout.write(`Hooks ${installed.outcome}: ${installed.file}\n`);
     return;
   }
+  if (options.length === 1 && options[0] === '--opencode') {
+    const { installOpencodePlugin, opencodePluginFile } = await import('./install-opencode-plugin.js');
+    requireMainCheckout(cliPath, '--opencode');
+    const installed = installOpencodePlugin({ file: opencodePluginFile(process.env, homedir()), cliPath });
+    process.stdout.write(`Plugin ${installed.outcome}: ${installed.file}\n`);
+    return;
+  }
   const target = hookSettingsFile({
     options,
     cliPath,
@@ -118,6 +137,7 @@ async function main(args: string[]): Promise<void> {
   switch (args[0]) {
     case 'hook':
       if (args[1] !== undefined && Object.hasOwn(COPILOT_HOOKS, args[1])) await copilotHook(args[1] as keyof typeof COPILOT_HOOKS);
+      else if (args[1] === 'opencode') await opencodeHook();
       else await hook(args[1]);
       return;
     case 'status':

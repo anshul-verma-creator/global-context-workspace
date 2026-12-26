@@ -78,6 +78,18 @@ describe('NoticeBoard', () => {
     expect(alice.notices.collect(now)).toEqual([]);
   });
 
+  it('reports a plan that names none of my files, once, and one that does only as a conflict', () => {
+    const alice = agent('alice');
+    const bob = agent('bob');
+    alice.writer.write('intent.declared', { kind: 'intent.declared', description: 'mine', resources: ['a.ts'] });
+    bob.writer.write('intent.declared', { kind: 'intent.declared', description: 'logic for returns', resources: ['b.ts'] });
+    expect(alice.notices.collect(Date.now())).toEqual([expect.stringMatching(/^NEW INTENT \[.{8}\] by bob-agent \(bob\) #.{4}: logic for returns$/)]);
+
+    bob.writer.write('intent.declared', { kind: 'intent.declared', description: 'queue', resources: ['a.ts'] });
+    expect(alice.notices.collect(Date.now())).toEqual([expect.stringMatching(/^CONFLICT medium: .* intends to change a\.ts: queue$/)]);
+    expect(alice.notices.collect(Date.now())).toEqual([]);
+  });
+
   it('never returns more than 6 lines', () => {
     const alice = agent('alice');
     const bob = agent('bob');

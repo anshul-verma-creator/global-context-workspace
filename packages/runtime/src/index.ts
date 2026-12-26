@@ -24,6 +24,8 @@ export * from './repo-identity.js';
 export * from './repo-store.js';
 export * from './lease-rules.js';
 export * from './server-process.js';
+export * from './agents-at-work.js';
+export * from './news.js';
 export * from './resource-resolver.js';
 export * from './agent-identity.js';
 export * from './conflict-engine.js';

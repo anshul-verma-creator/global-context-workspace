@@ -313,6 +313,15 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE sessions ADD COLUMN active_until INTEGER;
     `,
   },
+  {
+    version: 16,
+    description: 'Record what a session was asked to do and in which folder it works, so that others can build on it',
+    up: `
+      ALTER TABLE sessions ADD COLUMN task TEXT;
+      ALTER TABLE sessions ADD COLUMN task_at INTEGER;
+      ALTER TABLE sessions ADD COLUMN folder TEXT;
+    `,
+  },
 ];
 
 /**

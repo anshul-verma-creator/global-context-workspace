@@ -90,6 +90,7 @@ h1 { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .agent h3 { font-size: 14px; font-weight: 600; }
 .agent h3 span { color: var(--soft); font-weight: 400; }
 .agent .doing { color: var(--soft); }
+.agent .task { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .agent .doing.live { color: var(--agent); }
 .plugins { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; padding: 0; list-style: none; }
 .plugins li { padding: 1px 7px; border: 1px solid #5c5c5c; border-radius: 4px; color: var(--soft); overflow-wrap: anywhere; }

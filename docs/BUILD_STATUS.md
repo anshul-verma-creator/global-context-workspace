@@ -123,6 +123,33 @@ Stress run on a copy of the same project, on real servers over stdio, a third of
 
 Tests: 85 in `apps/cli`, 56 in `packages/database`, 125 in `packages/runtime`, 128 passed and 4 skipped in `apps/mcp`, 112 passed and 13 skipped in `packages/e2e-tests`, every other count unchanged, so 715 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
 
+### 2026-12-26, work that an agent left unfinished
+
+Rehearsed on real servers over stdio in a copy of the shop application: Antigravity plans supplier returns in a git worktree, writes half of the logic and is killed; then OpenCode is asked to "continue the unfinished work in this project". **It failed**: OpenCode was told that no other agent is at work. It got the plan, for two hours only, and heard neither that the work had stopped midway nor where the half-written files were.
+
+What changed:
+
+- `context_current` and the hooks of Claude Code, VS Code and OpenCode list the work of agents that are gone and did not hand over: who, when, the task, the plan, the folder, and the files or commits that the newcomer does not have yet. What is committed, or has the same content in the newcomer's folder, counts as finished, and so does a file that another agent claimed later and committed (`packages/runtime/src/unfinished-work.ts`, and `unfinished-text.ts` for the wording). Git gets 1.5 seconds for all questions together.
+- A handoff closes the work of a session, and so does `context_resolve` with the id the work is listed with (migration 17). A new task or plan opens it again.
+- The plan of an agent that is gone claims nothing: nobody is warned about it or told to wait.
+- Agents at work hear once that another one stopped. A killed process says nothing itself, so whoever looks next writes its end down, as with its leases.
+- An agent that names the main folder first and its worktree later is recorded in the worktree.
+
+The same rehearsal again: with its first message, and from `context_current`, OpenCode gets the task, the plan, the worktree, the two uncommitted files and the id to close it with. A lease on a planned file is free, without a warning. Not yet checked: whether a real model goes on from there, and closes the work when it is done.
+
+Two reviews then played some thirty cases on real servers and stores, and found false and harmful advice, all corrected with tests:
+
+- Half-written files were to be copied over newer versions, committed or not, of a third agent or the user. Now those files are named, with the words not to copy over them.
+- Another chat of the same program hid the work, and its handoff closed it. Now only the same conversation counts as the same agent.
+- Files that the user had changed in the main checkout were given to an agent that had only answered a question. Now what nobody announced counts only in a worktree of its own.
+- "Nothing is written yet" was said although files were there: of another name, or in a worktree the agent had not named last. Now other worktrees are looked at, and changes that nobody announced are named.
+- Finished chats pushed the really unfinished work out of the list. Now the surest come first, the rest is counted, and chats that most likely did their job get one line.
+- A submodule or a very large file counted as taken over, an unrelated commit ended a plan without files, a resumed conversation lost the claims of its plan, and the plan of a finished agent was shown as open for two hours.
+
+Limits: when git gives no answer in time, as on a very busy computer, only the plan and the files the agent held are named. Files outside the plan and the leases of an agent are not found in a worktree that it never named. Commits of others that were merged into a worktree count as work of the agent there, but the entry says that it may be finished. A server that a client starts again without the id of its conversation is a new agent, so its earlier work is listed until it is closed.
+
+Tests: 89 in `apps/cli`, 61 in `packages/database`, 164 in `packages/runtime`, 138 passed and 4 skipped in `apps/mcp`, 119 passed and 13 skipped in `packages/e2e-tests`, every other count unchanged, so 780 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Three full runs before the corrections, next to other programs, each had one or two failures because git or a server answered too late, and a new test that depended on the millisecond was corrected; the run after the corrections had no failure. Windows only, normal `TEMP`.
+
 ### 2026-12-22, with the edit hook
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. Output, verbatim (ANSI colour codes removed):

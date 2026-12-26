@@ -1,7 +1,7 @@
 import type { ContextObject, ContextObjectType } from '@context-workspace/protocol';
 import { oneLine } from '@context-workspace/shared';
 import { identityFromSession } from './agent-identity.js';
-import { othersAtWork } from './agents-at-work.js';
+import { othersAtWork, planHolder } from './agents-at-work.js';
 import type { ContextRuntime } from './runtime.js';
 
 const NEWS_TYPES: ContextObjectType[] = ['INTENT', 'DECISION', 'CONSTRAINT', 'HANDOFF', 'PLACEHOLDER'];
@@ -23,6 +23,11 @@ function objectText(obj: ContextObject): string {
   }
 }
 
+/** The plan of an agent that has left is not going to be carried out by it. */
+export function isAbandoned(runtime: ContextRuntime, { type, provenance }: ContextObject): boolean {
+  return type === 'INTENT' && provenance.sessionId !== undefined && planHolder(runtime, provenance.sessionId) === undefined;
+}
+
 /** Plans, decisions, constraints, handoffs and placeholders that others wrote since then, newest first. */
 export function objectNews(
   runtime: ContextRuntime,
@@ -31,6 +36,7 @@ export function objectNews(
   return runtime.objects
     .list({ repositoryId: input.repositoryId, types: NEWS_TYPES, statuses: LIVE_STATUSES, updatedAfter: input.since - 1, limit: 50 })
     .filter((obj) => obj.provenance.sessionId === undefined || !input.mine.includes(obj.provenance.sessionId))
+    .filter((obj) => !isAbandoned(runtime, obj))
     .map((obj) => ({
       id: obj.id,
       text: `NEW ${obj.type} [${obj.id.slice(0, 8)}] by ${obj.provenance.description ?? 'unknown agent'}: ${oneLine(objectText(obj), input.maxText)}`,

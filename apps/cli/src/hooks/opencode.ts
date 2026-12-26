@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { objectNews, openExistingRepoStore, resolveRepoIdentity, taskNews } from '@context-workspace/runtime';
+import { objectNews, openExistingRepoStore, resolveRepoIdentity, stopNews, taskNews } from '@context-workspace/runtime';
 import { mySessions } from '../client-sessions.js';
 import type { ClientProcess } from '../client-sessions.js';
 import { checkEdit } from '../edit-check.js';
@@ -53,7 +53,8 @@ function news({ projectDir, me, env, now }: Caller, since: number): string[] {
     const { runtime } = store;
     const at = { repositoryId: repo.repositoryId, mine: mySessions(store, me).map((session) => session.id) };
     const tasks = taskNews(runtime, { ...at, now }).filter((task) => task.at >= since);
-    return [...tasks, ...objectNews(runtime, { ...at, since, maxText: 300 })].map((item) => item.text).slice(0, MOST_NEWS);
+    const others = [...tasks, ...objectNews(runtime, { ...at, since, maxText: 300 })].map((item) => item.text);
+    return [...stopNews(runtime, { ...at, folder: repo.rootPath, now, since }), ...others].slice(0, MOST_NEWS);
   } finally {
     store.runtime.db.close();
   }

@@ -67,7 +67,7 @@ export const LOCAL_TOOLS: ToolDef[] = [
   {
     name: 'context_current',
     description:
-      'Compile active shared project context at the beginning of a task or before modifying files to understand current decisions, constraints, ongoing work, and repository state within token budget.',
+      'Compile active shared project context at the beginning of a task or before modifying files to understand current decisions, constraints, ongoing work, work that an agent left unfinished, and repository state within token budget.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -213,11 +213,11 @@ export const LOCAL_TOOLS: ToolDef[] = [
   {
     name: 'context_resolve',
     description:
-      'Mark a placeholder, question, intent or task as resolved once it no longer applies, so other agents stop seeing it as open.',
+      'Mark a placeholder, question, intent or task as resolved once it no longer applies, so other agents stop seeing it as open. It also closes the unfinished work of an agent that is gone, by the id context_current lists it with, once you have finished it or nobody wants it any more.',
     inputSchema: {
       type: 'object',
       properties: {
-        id: { type: 'string', minLength: 1, maxLength: 100, description: 'ID of the object to resolve' },
+        id: { type: 'string', minLength: 1, maxLength: 100, description: 'ID of the object, or of the unfinished work, to resolve' },
         resolution: { type: 'string', maxLength: 2000, description: 'How it was resolved' },
       },
       required: ['id'],
@@ -242,7 +242,7 @@ export function withProject(tool: ToolDef): ToolDef {
     type: 'string',
     minLength: 1,
     maxLength: 1000,
-    description: 'Absolute path of the top folder of the project you are working in',
+    description: 'Absolute path of the top folder of the project, or of its git worktree, you are working in',
   };
   return {
     ...tool,
@@ -255,7 +255,7 @@ export function withProject(tool: ToolDef): ToolDef {
 }
 
 export const PROJECT_INSTRUCTIONS =
-  'This server was started outside a project. Pass `project`, the absolute path of the top folder of the project you are working in, with every call, and always the same one for one project.';
+  'This server was started outside a project. Pass `project`, the absolute path of the top folder of the project you are working in, with every call. If you work in a git worktree of your own, pass the folder of that one: others then know where your files are.';
 
 export const LOCAL_SERVER_INSTRUCTIONS = `When working on a repository connected to this Context Workspace MCP server, use the context tools as a standard part of normal development workflow:
 - Before making substantial code changes or starting a new task, call context_current or context_search to retrieve shared project decisions, conventions, active tasks, and context left by other agents.
@@ -264,6 +264,7 @@ export const LOCAL_SERVER_INSTRUCTIONS = `When working on a repository connected
 - When introducing temporary stubs, mocks, or placeholders, report them with context_report_placeholder, and mark them done with context_resolve once they no longer apply.
 - Edit a shared file only while you hold its lease: call context_lease (action acquire) first, every time, even if you held it earlier in the session.
 - When completing a milestone, session, or significant task, record progress and next steps with context_handoff. This releases your leases.
+- When context_current or a notice names unfinished work of an agent that is gone and your task is to go on with it, start from its plan and its files, and close it with context_resolve when it is done.
 - When a result or a notice shows that another agent plans, decided or is changing something your task needs, build on its work: do not make a second version of it. Work on your other parts first, then check again.
 - If a tool result starts with BLOCKED:, do not edit that file. If it starts with CONFIRM:, ask the developer first before continuing.
 These tools provide project memory across sessions and agents. Do not wait for the developer to explicitly say "use MCP" to call them.`;

@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  ConflictEngine,
   ContextWriter,
+  conflictEngine,
   identityFromSession,
   isUserFolder,
   leaseBlockers,
@@ -65,7 +65,7 @@ export function checkInStore(store: RepoStore, resource: string, me: ClientProce
   const { repo, runtime } = store;
   const mine = mySessions(store, me);
   const isMine = (claim: { sessionId: string }): boolean => mine.some((s) => s.id === claim.sessionId);
-  const engine = new ConflictEngine(runtime.leases, runtime.objects);
+  const engine = conflictEngine(runtime);
   const evaluate = (): EditVerdict =>
     verdictOf(engine.evaluate(repo.repositoryId, mine[0]?.id ?? '', [resource], now).filter((c) => !isMine(c.claim)));
 

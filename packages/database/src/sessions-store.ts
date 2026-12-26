@@ -32,7 +32,14 @@ export interface LocalSession {
   taskAt?: number;
   /** The checkout it works in: a worktree of the repository is a folder of its own. */
   folder?: string;
+  /** Of a killed session: when somebody noticed that its server was gone. */
   endedAt?: number;
+  /** Its last sign of life. */
+  lastSeenAt?: number;
+  /** Its work was handed over or closed then, and it has announced nothing new since. */
+  workClosedAt?: number;
+  /** It has heard of every agent that stopped until then. */
+  stopsToldAt?: number;
 }
 
 interface SessionRow {
@@ -51,6 +58,9 @@ interface SessionRow {
   task_at: number | null;
   folder: string | null;
   ended_at: number | null;
+  last_seen_at: number | null;
+  work_closed_at: number | null;
+  stops_told_at: number | null;
 }
 
 function rowToSession(row: SessionRow): LocalSession {
@@ -70,6 +80,9 @@ function rowToSession(row: SessionRow): LocalSession {
     ...(row.task_at !== null ? { taskAt: row.task_at } : {}),
     ...(row.folder !== null ? { folder: row.folder } : {}),
     ...(row.ended_at !== null ? { endedAt: row.ended_at } : {}),
+    ...(row.last_seen_at !== null ? { lastSeenAt: row.last_seen_at } : {}),
+    ...(row.work_closed_at !== null ? { workClosedAt: row.work_closed_at } : {}),
+    ...(row.stops_told_at !== null ? { stopsToldAt: row.stops_told_at } : {}),
   };
 }
 
@@ -79,7 +92,11 @@ function rowToSession(row: SessionRow): LocalSession {
 export class SessionsStore {
   private readonly db: Database.Database;
 
-  constructor(db: Database.Database) {
+  /** `hasEnded` tells whether a server process is certainly gone, as for LeasesStore. */
+  constructor(
+    db: Database.Database,
+    private readonly hasEnded: (serverProcess: string) => boolean = () => false,
+  ) {
     this.db = db;
   }
 
@@ -100,8 +117,9 @@ export class SessionsStore {
     try {
       const stmt = this.db.prepare(`
         INSERT INTO sessions
-          (id, capsule_id, user_id, device_id, agent_id, native_session_id, host_pid, server_process, folder, status, started_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
+          (id, capsule_id, user_id, device_id, agent_id, native_session_id, host_pid, server_process, folder, status,
+           started_at, last_seen_at, stops_told_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
       `);
       stmt.run(
         id,
@@ -113,6 +131,8 @@ export class SessionsStore {
         params.hostPid ?? null,
         params.serverProcess ?? null,
         params.folder ?? null,
+        now,
+        now,
         now,
       );
     } catch (e) {
@@ -131,6 +151,8 @@ export class SessionsStore {
       ...(params.folder !== undefined ? { folder: params.folder } : {}),
       status: 'active',
       startedAt: now,
+      lastSeenAt: now,
+      stopsToldAt: now,
     };
   }
 
@@ -168,6 +190,26 @@ export class SessionsStore {
       .map(rowToSession);
   }
 
+  /** Sessions of the repository seen since then, whatever became of them, the last seen first. */
+  listSeenSince(repositoryId: string, since: number): LocalSession[] {
+    return this.db
+      .prepare<[string, number], SessionRow>(
+        `SELECT s.* FROM sessions s JOIN capsules c ON c.id = s.capsule_id
+         WHERE c.repository_id = ? AND COALESCE(s.last_seen_at, s.started_at) >= ?
+         ORDER BY COALESCE(s.last_seen_at, s.started_at) DESC, s.started_at DESC`,
+      )
+      .all(repositoryId, since)
+      .map(rowToSession);
+  }
+
+  /** A killed server ends no session, so whoever looks next does, as with its leases. */
+  endKilled(repositoryId: string, now: number): void {
+    const end = this.db.prepare("UPDATE sessions SET status = 'ended', ended_at = ? WHERE id = ? AND status != 'ended'");
+    for (const { id, serverProcess } of this.listOpen(repositoryId)) {
+      if (serverProcess !== undefined && this.hasEnded(serverProcess)) end.run(now, id);
+    }
+  }
+
   listByCapsule(capsuleId: string, status?: LocalSession['status']): LocalSession[] {
     if (status !== undefined) {
       const stmt = this.db.prepare<[string, string], SessionRow>(
@@ -186,10 +228,10 @@ export class SessionsStore {
 
     const stmt = this.db.prepare(`
       UPDATE sessions
-      SET status = ?, ended_at = COALESCE(?, ended_at)
+      SET status = ?, ended_at = COALESCE(?, ended_at), last_seen_at = COALESCE(?, last_seen_at)
       WHERE id = ?
     `);
-    const result = stmt.run(status, endedAt, id);
+    const result = stmt.run(status, endedAt, endedAt, id);
     if (result.changes === 0) {
       throw new NotFoundError('Session', id);
     }
@@ -205,22 +247,45 @@ export class SessionsStore {
     return session.status === 'active' && session.activeUntil !== undefined && session.activeUntil - now > SESSION_IDLE_MS - SESSION_WORKING_MS;
   }
 
+  /** Its last sign of life came in the middle of a turn: a turn is given more time than anything else. */
+  stoppedInTurn({ activeUntil, lastSeenAt, startedAt }: LocalSession): boolean {
+    return activeUntil !== undefined && activeUntil - (lastSeenAt ?? startedAt) > SESSION_IDLE_MS;
+  }
+
   /** A sign of life, such as a tool call. It never shortens the time a turn was given. */
   noteActivity(id: string, now: number): void {
     this.db
-      .prepare("UPDATE sessions SET status = 'active', active_until = MAX(COALESCE(active_until, 0), ?) WHERE id = ? AND status != 'ended'")
-      .run(now + SESSION_IDLE_MS, id);
+      .prepare("UPDATE sessions SET status = 'active', active_until = MAX(COALESCE(active_until, 0), ?), last_seen_at = ? WHERE id = ? AND status != 'ended'")
+      .run(now + SESSION_IDLE_MS, now, id);
   }
 
   noteTurn(id: string, turn: 'started' | 'ended', now: number): void {
     this.db
-      .prepare("UPDATE sessions SET status = ?, active_until = ? WHERE id = ? AND status != 'ended'")
-      .run(turn === 'started' ? 'active' : 'idle', now + (turn === 'started' ? SESSION_TURN_MS : SESSION_IDLE_MS), id);
+      .prepare("UPDATE sessions SET status = ?, active_until = ?, last_seen_at = ? WHERE id = ? AND status != 'ended'")
+      .run(turn === 'started' ? 'active' : 'idle', now + (turn === 'started' ? SESSION_TURN_MS : SESSION_IDLE_MS), now, id);
   }
 
-  /** The same task again is no news, so its time stays. */
+  /** The same task again is no news, so its time stays. A new one opens the work again. */
   setTask(id: string, task: string, now: number): void {
-    this.db.prepare('UPDATE sessions SET task = ?, task_at = ? WHERE id = ? AND task IS NOT ?').run(task, now, id, task);
+    this.db.prepare('UPDATE sessions SET task = ?, task_at = ?, work_closed_at = NULL WHERE id = ? AND task IS NOT ?').run(task, now, id, task);
+  }
+
+  /** One server may work in several checkouts of the repository, one after the other. */
+  setFolder(id: string, folder: string): void {
+    this.db.prepare('UPDATE sessions SET folder = ? WHERE id = ? AND folder IS NOT ?').run(folder, id, folder);
+  }
+
+  /** Its work was handed over, or somebody finished it or gave it up. */
+  closeWork(id: string, now: number): void {
+    this.db.prepare('UPDATE sessions SET work_closed_at = ? WHERE id = ?').run(now, id);
+  }
+
+  reopenWork(id: string): void {
+    this.db.prepare('UPDATE sessions SET work_closed_at = NULL WHERE id = ?').run(id);
+  }
+
+  noteStopsTold(id: string, now: number): void {
+    this.db.prepare('UPDATE sessions SET stops_told_at = MAX(COALESCE(stops_told_at, 0), ?) WHERE id = ?').run(now, id);
   }
 
   /** Get the current sequence number for a session (max client_sequence in events). */

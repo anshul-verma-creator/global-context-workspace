@@ -1,14 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  ConflictEngine,
   ContextWriter,
+  conflictEngine,
   nativeSessionId,
   openRepoStore,
   resolveAgentIdentity,
   thisProcess,
 } from '@context-workspace/runtime';
-import type { AgentIdentity, ContextRuntime, RepoIdentity } from '@context-workspace/runtime';
+import type { AgentIdentity, ConflictEngine, ContextRuntime, RepoIdentity } from '@context-workspace/runtime';
 import { LeaseWatch } from './lease-watch.js';
 import { NoticeBoard } from './notices.js';
 
@@ -45,6 +45,9 @@ export function openLocalAgentContext(input: {
   runtime.start();
 
   try {
+    // An agent killed before this one came is no news to it.
+    runtime.rawSessions.endKilled(repo.repositoryId, Date.now());
+
     const identityInput = {
       ...(input.clientName !== undefined ? { clientName: input.clientName } : {}),
       env,
@@ -73,7 +76,7 @@ export function openLocalAgentContext(input: {
     const identity = resolveAgentIdentity({ ...identityInput, sessionId: opened.session.id });
 
     const writer = new ContextWriter(runtime, repo, identity, capsule.id);
-    const conflicts = new ConflictEngine(runtime.leases, runtime.objects);
+    const conflicts = conflictEngine(runtime);
     const notices = new NoticeBoard(runtime, conflicts, repo, identity, opened.session.startedAt);
 
     const leaseWatch = new LeaseWatch(runtime, repo.repositoryId, identity.sessionId);

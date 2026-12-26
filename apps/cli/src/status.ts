@@ -1,5 +1,5 @@
 import {
-  ConflictEngine,
+  conflictEngine,
   identityFromSession,
   openExistingRepoStore,
   repoStorePath,
@@ -29,7 +29,7 @@ function sections(store: RepoStore, now: number): string[] {
         `${lease.resource}  ${lease.holderLabel}  until ${iso(lease.expiresAt)}${lease.source === 'hook' ? '  (taken by editing)' : ''}`,
     );
 
-  const intents = new ConflictEngine(runtime.leases, runtime.objects)
+  const intents = conflictEngine(runtime)
     .claims(repo.repositoryId, now)
     .filter((claim) => claim.kind === 'intent')
     .map((claim) => `${claim.resource}  ${claim.holderLabel}: ${claim.description ?? ''}`);

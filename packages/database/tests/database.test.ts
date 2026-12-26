@@ -45,7 +45,7 @@ describe('LocalDb', () => {
     const { db, tmpDir } = makeTmpDb();
     try {
       const version = getSchemaVersion(db.db);
-      expect(version).toBe(16);
+      expect(version).toBe(17);
     } finally {
       db.close();
       fs.rmSync(tmpDir, { recursive: true });
@@ -71,7 +71,7 @@ describe('LocalDb', () => {
 
       expect(() => runMigrations(mine)).not.toThrow();
       expect(raced).toBe(true);
-      expect(getSchemaVersion(mine)).toBe(16);
+      expect(getSchemaVersion(mine)).toBe(17);
     } finally {
       mine.close();
       theirs.close();
@@ -311,6 +311,65 @@ describe('SessionsStore', () => {
     store.updateStatus(id, 'ended');
     store.noteActivity(id, startedAt + minutes(23));
     expect(store.requireById(id).status).toBe('ended');
+  });
+
+  it('ends the sessions of killed servers when somebody looks, and keeps when they were last seen', () => {
+    const repositoryId = new CapsulesStore(db.db).getById(capsuleId)!.repositoryId;
+    const looking = new SessionsStore(db.db, (server) => server === 'gone');
+    const who = { capsuleId, userId: 'u', deviceId: 'd' };
+    const { startedAt } = store.create({ id: 'killed', ...who, serverProcess: 'gone' });
+    store.create({ id: 'running', ...who, serverProcess: 'there' });
+    store.create({ id: 'unknown', ...who });
+    store.noteActivity('killed', startedAt + 1000);
+
+    looking.endKilled(repositoryId, startedAt + 9000);
+    looking.endKilled(repositoryId, startedAt + 20_000);
+    expect(store.requireById('killed')).toMatchObject({ status: 'ended', endedAt: startedAt + 9000, lastSeenAt: startedAt + 1000 });
+    expect(store.listOpen(repositoryId).map((s) => s.id).sort()).toEqual(['running', 'unknown']);
+
+    expect(store.listSeenSince(repositoryId, startedAt + 1000).map((s) => s.id)).toContain('killed');
+    expect(store.listSeenSince(repositoryId, startedAt + 1001).map((s) => s.id)).not.toContain('killed');
+    const closed = store.updateStatus('running', 'ended');
+    expect(closed.lastSeenAt).toBe(closed.endedAt);
+  });
+
+  it('opens closed work again with a new task, but not with the same one', () => {
+    const { id } = store.create({ capsuleId, userId: 'u', deviceId: 'd' });
+    store.setTask(id, 'Build the returns', 1000);
+    store.closeWork(id, 2000);
+    store.setTask(id, 'Build the returns', 3000);
+    expect(store.requireById(id).workClosedAt).toBe(2000);
+    store.setTask(id, 'Build the ledger', 4000);
+    expect(store.requireById(id)).not.toHaveProperty('workClosedAt');
+    store.closeWork(id, 5000);
+    store.reopenWork(id);
+    expect(store.requireById(id)).not.toHaveProperty('workClosedAt');
+  });
+
+  it('remembers the folder named last, and never forgets that a stop was told', () => {
+    const { id, startedAt } = store.create({ capsuleId, userId: 'u', deviceId: 'd', folder: '/main' });
+    store.setFolder(id, '/worktree');
+    store.noteStopsTold(id, startedAt + 50);
+    store.noteStopsTold(id, startedAt + 20);
+    expect(store.requireById(id)).toMatchObject({ folder: '/worktree', stopsToldAt: startedAt + 50 });
+  });
+
+  it('takes work that was handed over before the update as closed, unless a newer task followed', () => {
+    const events = new EventsStore(db.db);
+    const handedOver = (id: string, taskAt: number): void => {
+      store.create({ id, capsuleId, userId: 'u', deviceId: 'd' });
+      store.setTask(id, 'Build the returns', taskAt);
+      events.insert(makeEvent({ sessionId: id, timestamp: 5000, type: EventTypes.HANDOFF_CREATED, payload: { kind: 'handoff.created', summary: 's' } }));
+    };
+    handedOver('done', 4000);
+    handedOver('went-on', 6000);
+    store.create({ id: 'never', capsuleId, userId: 'u', deviceId: 'd' });
+    for (const column of ['work_closed_at', 'last_seen_at', 'stops_told_at']) db.db.exec(`ALTER TABLE sessions DROP COLUMN ${column}`);
+    db.db.exec('DELETE FROM schema_migrations WHERE version = 17');
+
+    runMigrations(db.db);
+    expect(['done', 'went-on', 'never'].map((id) => store.requireById(id).workClosedAt)).toEqual([5000, undefined, undefined]);
+    expect(store.requireById('done').lastSeenAt).toBe(store.requireById('done').startedAt);
   });
 
   it('multiple sessions can exist simultaneously in same capsule', () => {

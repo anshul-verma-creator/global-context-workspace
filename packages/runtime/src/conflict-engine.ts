@@ -71,9 +71,11 @@ function describeConflict(claim: Claim): string {
 }
 
 export class ConflictEngine {
+  /** `planHolder` tells which session carries out the plans of a session now. Without one they claim nothing. */
   constructor(
     private readonly leases: LeasesStore,
     private readonly objects: ContextObjectsStore,
+    private readonly planHolder: (sessionId: string) => string | undefined = (sessionId) => sessionId,
   ) {}
 
   /** Every live claim in the repository, from all sessions. */
@@ -102,10 +104,17 @@ export class ConflictEngine {
     });
     // An agent that announces a new plan for a file does not follow its older one for it any more.
     const planned = new Set<string>();
+    const holders = new Map<string, string | undefined>();
+    const holderOf = (sessionId: string): string | undefined => {
+      if (!holders.has(sessionId)) holders.set(sessionId, this.planHolder(sessionId));
+      return holders.get(sessionId);
+    };
     for (const obj of [...intents].sort((a, b) => b.createdAt - a.createdAt)) {
       if (obj.validUntil === undefined || obj.validUntil <= now) continue;
       if (obj.content.kind !== 'intent') continue;
       const { description, resources } = obj.content;
+      const sessionId = holderOf(obj.provenance.sessionId ?? obj.id);
+      if (sessionId === undefined) continue;
       for (const raw of resources ?? []) {
         let resource: string;
         try {
@@ -113,7 +122,6 @@ export class ConflictEngine {
         } catch {
           continue;
         }
-        const sessionId = obj.provenance.sessionId ?? obj.id;
         if (planned.has(`${sessionId} ${resource}`)) continue;
         planned.add(`${sessionId} ${resource}`);
         out.push({

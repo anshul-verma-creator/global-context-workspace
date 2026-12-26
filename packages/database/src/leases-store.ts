@@ -217,6 +217,17 @@ export class LeasesStore {
       .immediate();
   }
 
+  /** Who held what since then, whether or not they still do, and when they last asked for it. */
+  listHeldSince(repositoryId: string, since: number): { sessionId: string; resource: string; at: number }[] {
+    return this.db
+      .prepare<[string, number], { sessionId: string; resource: string; at: number }>(
+        `SELECT session_id AS sessionId, resource, MAX(expires_at - ttl_ms) AS at FROM leases
+         WHERE repository_id = ? AND expires_at - ttl_ms >= ?
+         GROUP BY session_id, resource`,
+      )
+      .all(repositoryId, since);
+  }
+
   private expireStale(repositoryId: string, now: number): void {
     this.db
       .prepare(

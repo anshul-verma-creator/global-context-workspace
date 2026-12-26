@@ -5,7 +5,7 @@ import { oneLine } from '@context-workspace/shared';
 import { identityFromSession } from './agent-identity.js';
 import { ConflictEngine } from './conflict-engine.js';
 import type { ContextRuntime } from './runtime.js';
-import { hasEnded, isRunning } from './server-process.js';
+import { hasEnded, isOfThisSystem, isRunning } from './server-process.js';
 
 /** Clocks may be corrected a little after the computer has started. */
 const BOOT_SLACK_MS = 60_000;
@@ -13,16 +13,49 @@ const BOOT_SLACK_MS = 60_000;
 /**
  * A killed agent never closed its session, so this asks whether its client and its server are still there. The
  * process numbers from before the computer last started belong to other programs by now.
+ */
+function isAlive(session: LocalSession): boolean {
+  const booted = Date.now() - os.uptime() * 1000 - BOOT_SLACK_MS;
+  if (session.status === 'ended' || session.startedAt <= booted) return false;
+  if (session.hostPid === undefined || !isRunning(session.hostPid)) return false;
+  return session.serverProcess === undefined || !hasEnded(session.serverProcess);
+}
+
+/** Nobody works in it any more. False when that is not certain: a process of another system cannot be asked. */
+export function isGone(session: LocalSession): boolean {
+  if (session.status === 'ended') return true;
+  if (session.hostPid === undefined) return false;
+  if (session.serverProcess !== undefined && !isOfThisSystem(session.serverProcess)) return false;
+  return !isAlive(session);
+}
+
+/** The same conversation, resumed, or connected to a new server. The same program alone says nothing: it has many chats. */
+export function wentOn(later: LocalSession, earlier: LocalSession): boolean {
+  return later.id !== earlier.id && later.startedAt >= earlier.startedAt && later.nativeSessionId !== undefined && later.nativeSessionId === earlier.nativeSessionId;
+}
+
+/** Who carries out the plans of this session now: itself, the one that went on from it, or nobody. */
+export function planHolder(runtime: ContextRuntime, sessionId: string): string | undefined {
+  const session = runtime.rawSessions.getById(sessionId);
+  if (session === undefined || !isGone(session)) return sessionId;
+  const repositoryId = runtime.capsules.getById(session.capsuleId)?.repositoryId;
+  if (repositoryId === undefined || session.nativeSessionId === undefined) return undefined;
+  return runtime.rawSessions.listOpen(repositoryId).find((other) => wentOn(other, session) && !isGone(other))?.id;
+}
+
+/** The claims of all agents of this store that are still there. */
+export function conflictEngine(runtime: ContextRuntime): ConflictEngine {
+  return new ConflictEngine(runtime.leases, runtime.objects, (sessionId) => planHolder(runtime, sessionId));
+}
+
+/**
+ * The sessions of agents that run now.
  *
  * VS Code connects once when it starts and again for every chat. A connection that never did anything is left out
  * when the same program has another one here.
  */
 export function runningSessions(runtime: ContextRuntime, repositoryId: string): LocalSession[] {
-  const booted = Date.now() - os.uptime() * 1000 - BOOT_SLACK_MS;
-  const running = runtime.rawSessions
-    .listOpen(repositoryId)
-    .filter((session) => session.startedAt > booted && session.hostPid !== undefined && isRunning(session.hostPid))
-    .filter((session) => session.serverProcess === undefined || !hasEnded(session.serverProcess));
+  const running = runtime.rawSessions.listOpen(repositoryId).filter(isAlive);
   const used = new Set(running.filter((session) => session.activeUntil !== undefined));
   const before = (a: LocalSession, b: LocalSession): boolean => a.startedAt < b.startedAt || (a.startedAt === b.startedAt && a.id < b.id);
   return running.filter(
@@ -56,7 +89,7 @@ const MOST_FILES = 5;
 
 /** The other agents that work in this repository now, or hold or plan something in it. */
 export function othersAtWork(runtime: ContextRuntime, repositoryId: string, mine: string[], now: number): LocalSession[] {
-  const claiming = new Set(new ConflictEngine(runtime.leases, runtime.objects).claims(repositoryId, now).map((claim) => claim.sessionId));
+  const claiming = new Set(conflictEngine(runtime).claims(repositoryId, now).map((claim) => claim.sessionId));
   return runningSessions(runtime, repositoryId).filter(
     (session) => !mine.includes(session.id) && (claiming.has(session.id) || !runtime.rawSessions.isIdle(session, now)),
   );

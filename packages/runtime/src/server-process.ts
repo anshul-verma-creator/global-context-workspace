@@ -17,9 +17,14 @@ export function thisProcess(): string {
   return `${SYSTEM}${String(process.pid)}`;
 }
 
+/** False for a container or WSL that shares the store: nobody here can ask about its processes. */
+export function isOfThisSystem(serverProcess: string): boolean {
+  return serverProcess.startsWith(SYSTEM);
+}
+
 /** True only when it is certain: a process of another system, or a number that is in use again, counts as running. */
 export function hasEnded(serverProcess: string): boolean {
-  if (!serverProcess.startsWith(SYSTEM)) return false;
+  if (!isOfThisSystem(serverProcess)) return false;
   const pid = Number(serverProcess.slice(SYSTEM.length));
   return Number.isInteger(pid) && pid > 0 && !isRunning(pid);
 }

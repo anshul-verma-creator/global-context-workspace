@@ -150,6 +150,8 @@ Limits: when git gives no answer in time, as on a very busy computer, only the p
 
 Tests: 89 in `apps/cli`, 61 in `packages/database`, 164 in `packages/runtime`, 138 passed and 4 skipped in `apps/mcp`, 119 passed and 13 skipped in `packages/e2e-tests`, every other count unchanged, so 780 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Three full runs before the corrections, next to other programs, each had one or two failures because git or a server answered too late, and a new test that depended on the millisecond was corrected; the run after the corrections had no failure. Windows only, normal `TEMP`.
 
+Later, on 2026-12-27: the first field test of this with `agy --hub` failed. Antigravity had been started in one project and was working in another, and the server answered for the first one. The server now asks Antigravity for its project with every call, wherever it was started. 1 more test in `apps/mcp` (139 passed, 4 skipped); `packages/e2e-tests` unchanged (119 passed, 13 skipped). One other test of `apps/mcp` failed once while three suites ran side by side and passed in ten later runs; the reason was not found.
+
 ### 2026-12-22, with the edit hook
 
 Command: `pnpm -r --no-bail test 2>&1 | grep -E "Test Files|Tests "` after `pnpm build`. Output, verbatim (ANSI colour codes removed):

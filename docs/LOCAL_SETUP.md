@@ -241,7 +241,7 @@ Put this in `~/.gemini/config/mcp_config.json`, without a `cwd`, then quit and r
 }
 ```
 
-Antigravity starts one server in its own program folder and uses it for every project. A server that starts in a program folder, your user folder or the top of a drive belongs to no project, so its tools ask for one more argument: `project`, the absolute path of the project's folder. The agent fills it in. For a project in git, Antigravity can work in a copy of its own, a git worktree. Files in it do not collide with yours, but two agents can still build the same thing twice. So each agent is told what the others work on and in which folder. Antigravity appears in the live view once it has used a tool in a project. All its chats in one project count as one agent, so they do not block each other.
+Antigravity starts one server and uses it for every project, also when you open its interface in a browser with `agy --hub`. So for Antigravity, and for any server that starts in a program folder, your user folder or the top of a drive, the tools ask for one more argument: `project`, the absolute path of the project's folder. The agent fills it in. For a project in git, Antigravity can work in a copy of its own, a git worktree. Files in it do not collide with yours, but two agents can still build the same thing twice. So each agent is told what the others work on and in which folder. Antigravity appears in the live view once it has used a tool in a project. All its chats in one project count as one agent, so they do not block each other.
 
 Documentation used: https://antigravity.google/docs/mcp/?tab=ide (checked 2026-12-23).
 

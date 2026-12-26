@@ -35,13 +35,11 @@ function errorResponse(id: string | number | null, code: number, message: string
 }
 
 /**
- * Stdio MCP server for one agent.
- *
- * Normally it is bound to the repository it was started in, with one session, opened by `initialize`
- * or by the first `tools/call` when a client skips that. Some apps (Antigravity) start one server
- * outside any project and use it for all of them: then every call names its project (`projectPerCall`),
- * and each project gets a session when it is first named.
+ * Antigravity shows many projects in one window and uses one server for all of them. The folder it starts the server in
+ * says nothing: a program folder for its app, but some project when `agy --hub` was started in one.
  */
+const SHARED_BY_PROJECTS = /^antigravity/i;
+
 /** An agent that misnames an argument, such as the files of its plan, would think it was understood. */
 function ignoredArgs(tool: { inputSchema: JsonObjectSchema }, args: unknown): string[] {
   const known = Object.keys(tool.inputSchema.properties);
@@ -57,20 +55,28 @@ function inCheckout(ctx: LocalAgentContext, repo: RepoIdentity): LocalAgentConte
   return { ...ctx, repo, identity: { ...identity, ...(repo.branch !== undefined ? { branch: repo.branch } : {}) } };
 }
 
+/**
+ * Stdio MCP server for one agent.
+ *
+ * Normally it is bound to the repository it was started in, with one session, opened by `initialize`
+ * or by the first `tools/call` when a client skips that. Some apps use one server for all their projects:
+ * then every call names its project (`projectPerCall`), and each project gets a session when it is first named.
+ */
 export class LocalMcpServer {
   private ctx: LocalAgentContext | undefined;
   /** With `projectPerCall`: by the folder as it was named. Two folders of one repository share a session. */
   private readonly projects = new Map<string, LocalAgentContext>();
   private clientName: string | undefined;
   private closed = false;
-  private readonly tools: ToolDef[];
 
   constructor(
     private readonly open: (clientName?: string, projectDir?: string) => LocalAgentContext,
     private readonly now: () => number = nowMs,
-    private readonly projectPerCall = false,
-  ) {
-    this.tools = projectPerCall ? LOCAL_TOOLS.map(withProject) : LOCAL_TOOLS;
+    private projectPerCall = false,
+  ) {}
+
+  private get tools(): ToolDef[] {
+    return this.projectPerCall ? LOCAL_TOOLS.map(withProject) : LOCAL_TOOLS;
   }
 
   async handleRequest(req: JsonRpcRequest): Promise<JsonRpcResponse | null> {
@@ -175,6 +181,7 @@ export class LocalMcpServer {
   private initialize(id: string | number | null, params: Record<string, unknown>): JsonRpcResponse {
     const clientInfo = params['clientInfo'];
     if (isRecord(clientInfo) && typeof clientInfo['name'] === 'string') this.clientName = clientInfo['name'];
+    if (this.ctx === undefined && SHARED_BY_PROJECTS.test(this.clientName ?? '')) this.projectPerCall = true;
     if (!this.projectPerCall) this.context();
     return {
       jsonrpc: '2.0',

@@ -105,6 +105,21 @@ describe('liveState', () => {
     store.runtime.db.close();
   });
 
+  it('tells a working agent from one that only is there', () => {
+    const now = Date.now();
+    const store = openRepoStore({ cwd: root, env });
+    const [quiet, busy] = [agent(store, 'quiet', process.pid), agent(store, 'busy', process.ppid)];
+    store.runtime.rawSessions.noteTurn(busy.identity.sessionId, 'started', now);
+    const working = (): (boolean | undefined)[] => {
+      const { agents } = liveState({ repositoryId: store.repo.repositoryId, runtime: store.runtime }, now);
+      return [quiet, busy].map((one) => agents.find((a) => a.id === one.identity.sessionId)?.working);
+    };
+    expect(working()).toEqual([false, true]);
+    store.runtime.rawSessions.noteTurn(busy.identity.sessionId, 'ended', now);
+    expect(working()).toEqual([false, false]);
+    store.runtime.db.close();
+  });
+
   it('names the plugins an agent used in the last ten minutes, newest first', () => {
     const now = Date.now();
     const store = openRepoStore({ cwd: root, env });

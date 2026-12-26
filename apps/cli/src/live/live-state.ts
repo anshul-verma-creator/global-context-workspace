@@ -12,6 +12,8 @@ export interface LiveAgent {
   /** False when its client was killed and it still holds something. */
   running: boolean;
   since?: number;
+  /** In a turn, or it used a tool a moment ago. */
+  working: boolean;
   /** What it was asked to do. */
   task?: string;
   /** Plugins, connectors and skills it used lately, newest first. */
@@ -55,6 +57,7 @@ export function liveState({ repositoryId, runtime }: { repositoryId: string; run
       label: identityFromSession(session).label,
       running: true,
       since: session.startedAt,
+      working: runtime.rawSessions.isWorking(session, now),
       ...(session.task !== undefined ? { task: session.task } : {}),
       plugins: runtime.pluginUses.listSince(session.id, now - PLUGIN_SHOWN_MS),
     });
@@ -65,7 +68,7 @@ export function liveState({ repositoryId, runtime }: { repositoryId: string; run
     const lease = leases.get(claim.id);
     // A plan of an agent that has left says nothing about what happens now; a file it holds is still blocked.
     if (claim.kind === 'intent' && !agents.has(claim.sessionId)) continue;
-    if (!agents.has(claim.sessionId)) agents.set(claim.sessionId, { id: claim.sessionId, label: claim.holderLabel, running: false, plugins: [] });
+    if (!agents.has(claim.sessionId)) agents.set(claim.sessionId, { id: claim.sessionId, label: claim.holderLabel, running: false, working: false, plugins: [] });
     work.push({
       id: claim.id,
       kind: claim.kind,

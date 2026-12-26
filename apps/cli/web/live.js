@@ -3,7 +3,7 @@ import { arrange, columnsFor, frame, freeColour, freeSlot, zoomAt } from './view
 
 /**
  * @typedef {{ name: string, kind: 'plugin' | 'connector' | 'skill', lastUsedAt: number }} PluginUse
- * @typedef {{ id: string, label: string, running: boolean, task?: string, plugins: PluginUse[] }} Agent
+ * @typedef {{ id: string, label: string, running: boolean, working: boolean, task?: string, plugins: PluginUse[] }} Agent
  * @typedef {{ id: string, kind: 'lease' | 'intent', resource: string, agent: string, lastActive: number, expiresAt: number, byEditing: boolean, overlaps: boolean, note?: string }} Work
  * @typedef {{ id: string, name: string, path: string, agents: Agent[], work: Work[] }} Project
  * @typedef {{ at?: { x: number, y: number }, closed?: boolean, hidden?: boolean, plans?: boolean, activity?: boolean, colour?: number }} Choices What the person decided about a project, and the colour it got.
@@ -103,6 +103,19 @@ const isLive = (item) => now - item.lastActive < FILE_LIVE;
 const filesOf = (project, agent) =>
   project.work.filter((item) => item.kind === 'lease' && item.agent === agent).sort((a, b) => b.lastActive - a.lastActive);
 
+/** One plan may name many files. @param {Project} project @returns {Map<string, [Work, ...Work[]]>} */
+function plansOf(project) {
+  /** @type {Map<string, [Work, ...Work[]]>} */
+  const plans = new Map();
+  for (const item of project.work) {
+    if (item.kind !== 'intent') continue;
+    const plan = plans.get(item.id);
+    if (plan === undefined) plans.set(item.id, [item]);
+    else plan.push(item);
+  }
+  return plans;
+}
+
 // ---------------------------------------------------------------- one project
 
 /** @param {Project} project @param {Agent} agent */
@@ -115,7 +128,9 @@ function agentNode(project, agent) {
       ? `Working on ${many(live, 'file')}`
       : files.length > 0
         ? `Holds ${many(files.length, 'file')}`
-        : 'Idle';
+        : agent.working
+          ? 'Reading or thinking'
+          : 'Idle';
   const { app, tag, kind } = nameOf(agent.label);
   const plugins = make('ul', 'plugins');
   // Only Claude Code tells which other plugins it uses. Every agent shown here has this one connected.
@@ -125,7 +140,7 @@ function agentNode(project, agent) {
     item.title = `${use.kind}, used ${ago(use.lastUsedAt)}`;
     plugins.append(item);
   }
-  const node = make('section', agent.running ? 'agent' : 'agent gone', make('h3', '', `${app} `, make('span', '', tag)), make('p', live > 0 ? 'doing live' : 'doing', doing));
+  const node = make('section', agent.running ? 'agent' : 'agent gone', make('h3', '', `${app} `, make('span', '', tag)), make('p', live > 0 || (files.length === 0 && agent.working) ? 'doing live' : 'doing', doing));
   if (agent.task !== undefined) node.append(make('p', 'task', agent.task));
   if (plugins.childElementCount > 0) node.append(plugins);
   return node;
@@ -203,7 +218,7 @@ function wire(el) {
 function details(card) {
   const { project } = card;
   const mine = chosen(project.id);
-  const plans = project.work.filter((item) => item.kind === 'intent');
+  const plans = plansOf(project);
   const foot = make('footer', '');
   /** @param {'plans' | 'activity'} which @param {string} text */
   const toggle = (which, text) => {
@@ -216,7 +231,7 @@ function details(card) {
     el.ariaExpanded = String(mine[which] === true);
     foot.append(el);
   };
-  toggle('plans', `Plans ${plans.length}`);
+  toggle('plans', `Plans ${plans.size}`);
   toggle('activity', 'Recent activity');
   /** @param {string} agent @param {string} text */
   const line = (agent, text) => {
@@ -225,7 +240,11 @@ function details(card) {
     return make('li', '', who, ` ${text}`);
   };
   if (mine.plans === true) {
-    const lines = plans.map((item) => line(item.agent, `plans to change ${item.resource}${item.note === undefined ? '' : `: ${item.note}`}`));
+    const lines = [...plans.values()].map(([first, ...more]) => {
+      const el = line(first.agent, first.note ?? 'has a plan');
+      el.append(make('small', '', [first, ...more].map((item) => item.resource).join(', ')));
+      return el;
+    });
     foot.append(make('ul', '', ...(lines.length > 0 ? lines : [make('li', 'none', 'No agent has announced a plan.')])));
   }
   if (mine.activity === true) {
@@ -313,14 +332,18 @@ function newCard(project) {
 function tellChanges(card, next) {
   const before = card.project;
   /** @param {Project} project */
-  const claims = (project) => new Map(project.work.map((item) => [`${item.id} ${item.resource}`, item]));
+  const claims = (project) =>
+    new Map([
+      ...project.work.filter((item) => item.kind === 'lease').map((item) => /** @type {const} */ ([item.id, item])),
+      ...[...plansOf(project)].map(([id, [first]]) => /** @type {const} */ ([id, first])),
+    ]);
   const [had, has] = [claims(before), claims(next)];
   /** @param {Project} project @param {string} agent @param {string} text */
   const tell = (project, agent, text) => card.log.unshift({ time: now, agent: agentName(project, agent), text });
-  for (const [key, item] of had) if (!has.has(key)) tell(before, item.agent, item.kind === 'lease' ? `finished with ${item.resource}` : `closed its plan for ${item.resource}`);
+  for (const [key, item] of had) if (!has.has(key)) tell(before, item.agent, item.kind === 'lease' ? `finished with ${item.resource}` : `closed its plan: ${item.note ?? item.resource}`);
   for (const agent of before.agents) if (!next.agents.some((a) => a.id === agent.id)) tell(before, agent.id, 'is no longer active');
   for (const agent of next.agents) if (!before.agents.some((a) => a.id === agent.id)) tell(next, agent.id, 'is active');
-  for (const [key, item] of has) if (!had.has(key)) tell(next, item.agent, item.kind === 'lease' ? `started on ${item.resource}` : `plans to change ${item.resource}`);
+  for (const [key, item] of has) if (!had.has(key)) tell(next, item.agent, item.kind === 'lease' ? `started on ${item.resource}` : `plans: ${item.note ?? item.resource}`);
   card.log.length = Math.min(card.log.length, 50);
 }
 

@@ -78,7 +78,7 @@ export function describeOthers(
     return [
       `- ${identityFromSession(session).label}: ${session.task ?? 'has not said what it is working on'}`,
       ...(held.length > 0 ? [`changing ${held.slice(0, MOST_FILES).join(', ')}${more}`] : []),
-      ...(session.folder !== undefined && session.folder !== folder ? [`in its own copy of the project, ${session.folder}: read its new code there`] : []),
+      ...(session.folder !== undefined && session.folder !== folder ? [`in its own copy of the project, ${session.folder}: read its new code there, and take over finished files with a copy command`] : []),
     ].join('; ');
   });
   return others.length > MOST_AGENTS ? [...lines, `- and ${String(others.length - MOST_AGENTS)} more agents`] : lines;

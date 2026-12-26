@@ -56,7 +56,7 @@ afterEach(async () => {
 }, 30_000);
 
 describe('shell-changes hook', { timeout: 30_000 }, () => {
-  it('holds the changed and new files for the session, not older or ignored ones', async () => {
+  it('holds the changed and new files for the session, not older or ignored ones or what a compiler leaves behind', async () => {
     await claude('alice');
     const bob = await claude('bob');
     write(path.join(repo, '.gitignore'), 60_000);
@@ -66,11 +66,12 @@ describe('shell-changes hook', { timeout: 30_000 }, () => {
     write(path.join(repo, 'src/new file.ts'));
     write(path.join(repo, 'src/old.ts'), 60_000);
     write(path.join(repo, 'logs/run.txt'));
+    write(path.join(repo, 'tsconfig.tsbuildinfo'));
 
     expect(await ranCommand('alice')).toBe('');
     expect(await check(bob, 'README.md')).toContain('claude-code (alice)');
     expect(await check(bob, 'src/new file.ts')).toContain('claude-code (alice)');
-    for (const free of ['src/old.ts', 'logs/run.txt', '.gitignore']) expect(await check(bob, free)).toMatch(/^Free/);
+    for (const free of ['src/old.ts', 'logs/run.txt', '.gitignore', 'tsconfig.tsbuildinfo']) expect(await check(bob, free)).toMatch(/^Free/);
   });
 
   it('claims nothing that a commit or a checkout brought', async () => {

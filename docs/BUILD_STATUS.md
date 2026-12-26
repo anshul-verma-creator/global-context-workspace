@@ -113,11 +113,15 @@ What changed:
 - A field name that a tool does not know is reported; it was dropped without a word.
 - The secret filter knows newer key formats, and a second private key right after a first one is blocked too.
 
-The same two requests again, with OpenCode 1.18.30 and a scripted model, and the calls Antigravity had made: Antigravity's first answer names OpenCode and its task; the model of OpenCode is told Antigravity's task and decisions without asking; its edit of a file Antigravity holds is refused; a terminal command that changes that file is reported. Not yet checked: the same with real models.
+The same two requests again, with OpenCode 1.18.30 and a scripted model, and the calls Antigravity had made: Antigravity's first answer names OpenCode and its task; the model of OpenCode is told Antigravity's task and decisions without asking; its edit of a file Antigravity holds is refused; a terminal command that changes that file is reported.
+
+**The second try with real models passed**, later the same day: Antigravity 2.0.11 (Gemini) and OpenCode 1.19.5, now with Gemini 4 Carbon instead of Nemotron, the same two prompts at the same moment. OpenCode asked who was at work 18 seconds before Antigravity connected and was told nobody; 22 seconds after that, the plugin added the news to the result of a file it read. It planned the screens only, waited for the logic, read it in Antigravity's worktree and used it. One version of the logic; 34 of 36 changed files were held by the agent that changed them, the other two were a new test file; no file held by both at once. After 38 minutes type check, 45 tests and build passed. Checked from outside: 400 invoices returned in 917 random parts add up to the paisa, 12 forbidden returns changed nothing. Whether a weak model does the same is still open.
+
+Four things it showed are fixed: OpenCode wrote 1400 finished lines again instead of copying the files, so agents are told to copy; the live view listed a plan once for each file and kept replaced ones; it called an agent that read or thought idle; and a build file of the TypeScript compiler was held.
 
 Stress run on a copy of the same project, on real servers over stdio, a third of them in a worktree: 12 agents for 40 s, 6356 calls, 2074 edits under a lease, 1021 refusals, 23 agents killed while they held a file. No file had two holders, none was overwritten by another agent, no call failed. A killed agent's file was free after 4 to 1626 ms. Median answer 4 ms, 95th percentile 284 ms, slowest 4.0 s; before these changes 3 ms, 220 ms and 2.7 s.
 
-Tests: 84 in `apps/cli`, 125 in `packages/runtime`, 127 passed and 4 skipped in `apps/mcp`, 112 passed and 13 skipped in `packages/e2e-tests`, every other count unchanged, so 712 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
+Tests: 85 in `apps/cli`, 56 in `packages/database`, 125 in `packages/runtime`, 128 passed and 4 skipped in `apps/mcp`, 112 passed and 13 skipped in `packages/e2e-tests`, every other count unchanged, so 715 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. Windows only, normal `TEMP`.
 
 ### 2026-12-22, with the edit hook
 

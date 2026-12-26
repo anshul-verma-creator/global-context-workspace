@@ -118,7 +118,7 @@ node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js live
 - Inside are the agents, and next to each one the files it is changing or holds, nothing else. A moving line means the file changed in the last 90 seconds. Red means another agent claims the same file.
 - Under an agent are the plugins, connectors and skills it used in the last ten minutes, bright for the last minute. Only Claude Code tells this, through the `tool-use` hook above; other agents show only `context-workspace`.
 - Drag the background, or hold the middle mouse button, to move around. Scroll to zoom. Home shows everything and `.` the selected project.
-- Drag a project by its title to move it. Focus, Collapse and Hide are in its title; a hidden one comes back from the bar at the top. Plans and recent activity open at the bottom of it. The browser remembers these choices.
+- Drag a project by its title to move it. Focus, Collapse and Hide are in its title; a hidden one comes back from the bar at the top. Plans and recent activity open at the bottom of it; a new plan of an agent replaces its older one for the same files. The browser remembers these choices.
 
 It updates every second. It shows what the shared stores know: files that Claude Code changes with the hooks above in place, and files or plans that any agent reported through the tools. An agent needs the MCP server in the project it works in; a file it changes in another project does not show.
 

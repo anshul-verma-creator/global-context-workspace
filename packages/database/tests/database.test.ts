@@ -45,7 +45,7 @@ describe('LocalDb', () => {
     const { db, tmpDir } = makeTmpDb();
     try {
       const version = getSchemaVersion(db.db);
-      expect(version).toBe(17);
+      expect(version).toBe(18);
     } finally {
       db.close();
       fs.rmSync(tmpDir, { recursive: true });
@@ -71,7 +71,7 @@ describe('LocalDb', () => {
 
       expect(() => runMigrations(mine)).not.toThrow();
       expect(raced).toBe(true);
-      expect(getSchemaVersion(mine)).toBe(17);
+      expect(getSchemaVersion(mine)).toBe(18);
     } finally {
       mine.close();
       theirs.close();
@@ -342,8 +342,38 @@ describe('SessionsStore', () => {
     store.setTask(id, 'Build the ledger', 4000);
     expect(store.requireById(id)).not.toHaveProperty('workClosedAt');
     store.closeWork(id, 5000);
-    store.reopenWork(id);
+    store.reopenWork(id, 6000);
     expect(store.requireById(id)).not.toHaveProperty('workClosedAt');
+  });
+
+  it('begins a piece of work with the first task, after a handoff, after an hour of silence, and when told', () => {
+    const { id, startedAt } = store.create({ capsuleId, userId: 'u', deviceId: 'd' });
+    const since = (): number | undefined => {
+      const { workSince } = store.requireById(id);
+      return workSince === undefined ? undefined : workSince - startedAt;
+    };
+    expect(since()).toBeUndefined();
+    store.setTask(id, 'Build the returns', startedAt + 100);
+    store.setTask(id, 'Build the returns and the ledger', startedAt + 200);
+    expect(since()).toBe(100);
+    store.closeWork(id, startedAt + 300);
+    store.setTask(id, 'Build the wallet', startedAt + 400);
+    expect(since()).toBe(400);
+    store.noteActivity(id, startedAt + 3_600_000);
+    expect(since()).toBe(400);
+    store.noteTurn(id, 'started', startedAt + 7_200_001);
+    expect(since()).toBe(7_200_001);
+    store.beginWork(id, startedAt + 7_200_005);
+    expect(since()).toBe(7_200_005);
+  });
+
+  it('keeps marks of a session until they are taken away', () => {
+    const { id } = store.create({ capsuleId, userId: 'u', deviceId: 'd' });
+    store.mark(id, 'turn:a', 10);
+    store.mark(id, 'turn:a', 20);
+    expect([store.markedAt(id, 'turn:a'), store.markedAt(id, 'turn:b')]).toEqual([20, undefined]);
+    expect([store.isMarkedSince(id, 'turn:', 20), store.isMarkedSince(id, 'turn:', 21), store.isMarkedSince(id, 'left:', 0)]).toEqual([true, false, false]);
+    expect([store.unmark(id, 'turn:a'), store.unmark(id, 'turn:a')]).toEqual([20, undefined]);
   });
 
   it('remembers the folder named last, and never forgets that a stop was told', () => {
@@ -364,8 +394,9 @@ describe('SessionsStore', () => {
     handedOver('done', 4000);
     handedOver('went-on', 6000);
     store.create({ id: 'never', capsuleId, userId: 'u', deviceId: 'd' });
-    for (const column of ['work_closed_at', 'last_seen_at', 'stops_told_at']) db.db.exec(`ALTER TABLE sessions DROP COLUMN ${column}`);
-    db.db.exec('DELETE FROM schema_migrations WHERE version = 17');
+    for (const column of ['work_closed_at', 'last_seen_at', 'stops_told_at', 'work_since']) db.db.exec(`ALTER TABLE sessions DROP COLUMN ${column}`);
+    db.db.exec('ALTER TABLE leases DROP COLUMN asked_at');
+    db.db.exec('DELETE FROM schema_migrations WHERE version >= 17');
 
     runMigrations(db.db);
     expect(['done', 'went-on', 'never'].map((id) => store.requireById(id).workClosedAt)).toEqual([5000, undefined, undefined]);

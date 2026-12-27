@@ -13,6 +13,7 @@ import {
   objectNews,
   openRepoStore,
   sessionsOfWork,
+  stopAtUnfinished,
   stopNews,
   thisProcess,
   unfinishedWork,
@@ -429,7 +430,7 @@ describe('unfinished work of which nothing is written', () => {
     const id = plan(ada, 'Returns: engine and types', 'src/engine.ts', 'src/types.ts');
     stop(ada);
     expect(left({ now: Date.now() + 5 * 3_600_000 })).toEqual(['ada nothing: ']);
-    expect(look()[0]?.plan).toEqual({ id, text: 'Returns: engine and types' });
+    expect(look()[0]?.plan).toEqual({ id, text: 'Returns: engine and types', files: ['src/engine.ts', 'src/types.ts'] });
     const bob = agent('bob');
     hold(bob, 'src/engine.ts', Date.now() + 5);
     expect(left()).toHaveLength(1);
@@ -440,6 +441,116 @@ describe('unfinished work of which nothing is written', () => {
   it('is not shown for a task alone', () => {
     stop(agent('ada'));
     expect(left()).toEqual([]);
+  });
+});
+
+describe('a change of a file that an absent agent left half-finished', () => {
+  const change = (me: string, file: string, over: { folder?: string; now?: number } = {}): string | undefined =>
+    stopAtUnfinished(store.runtime, { repositoryId: store.repo.repositoryId, mine: [me], folder: shop, now: Date.now(), gitBudgetMs: PATIENCE_MS, ...over }, file);
+
+  function halfDone(user: string, file: string, folder = worktree(user)): string {
+    const id = agent(user, { folder });
+    plan(id, `Returns of ${user}`, file, `docs/${user}.md`);
+    hold(id, file);
+    write(folder, file, `half of ${user}\n`);
+    stop(id);
+    return id;
+  }
+
+  it('is refused once to each agent, with what it needs to go on', () => {
+    halfDone('ada', 'src/engine.ts');
+    const [bob, eve] = [agent('bob'), agent('eve')];
+    expect(change(bob, 'src/types.ts')).toBeUndefined();
+    const said = change(bob, 'src\\engine.ts') ?? '';
+    expect(said).toMatch(/^NOT YET: /);
+    for (const part of ['cursor (ada)', 'Build the supplier returns', 'Its plan: Returns of ada', 'Not committed: src/engine.ts.', 'take them over with a copy command', 'make the same change again']) {
+      expect(said).toContain(part);
+    }
+    expect(change(bob, 'src/engine.ts')).toBeUndefined();
+    expect(change(eve, 'src/engine.ts')).toContain('NOT YET');
+  });
+
+  it('is refused for a planned file too, but only when something was written', () => {
+    halfDone('ada', 'src/engine.ts');
+    const eve = agent('eve');
+    plan(eve, 'Only a plan', 'src/types.ts');
+    stop(eve);
+    const bob = agent('bob');
+    expect(change(bob, 'src/types.ts')).toBeUndefined();
+    expect(change(bob, 'docs/ada.md')).toContain('Returns of ada');
+  });
+
+  it('is refused for files that nobody announced, when they are in a worktree of its own', () => {
+    const own = worktree('returns');
+    const ada = agent('ada', { folder: own });
+    write(own, 'src/new.ts', 'half\n');
+    stop(ada);
+    expect(change(agent('bob'), 'src/new.ts')).toContain('src/new.ts');
+  });
+
+  it('is refused in the folder where it was left, once for each work', () => {
+    halfDone('ada', 'src/engine.ts', shop);
+    halfDone('eve', 'src/types.ts', shop);
+    const bob = agent('bob');
+    expect(change(bob, 'src/engine.ts')).toContain('Returns of ada');
+    expect(change(bob, 'src/types.ts')).toContain('Returns of eve');
+    expect([change(bob, 'src/engine.ts'), change(bob, 'src/types.ts')]).toEqual([undefined, undefined]);
+  });
+
+  it('goes through when the files were copied, the work was closed, or its agent still runs', () => {
+    const own = worktree('copied');
+    halfDone('ada', 'src/engine.ts', own);
+    const eve = halfDone('eve', 'src/types.ts');
+    store.runtime.rawSessions.closeWork(eve, Date.now());
+    const running = agent('tom', { folder: worktree('tom') });
+    hold(running, 'src/tom.ts');
+    fs.copyFileSync(path.join(own, 'src/engine.ts'), path.join(shop, 'src/engine.ts'));
+    const bob = agent('bob');
+    expect(['src/engine.ts', 'src/types.ts', 'src/tom.ts'].map((file) => change(bob, file))).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('goes through when every planned file is there and its agent had ended its turn', () => {
+    const ada = agent('ada');
+    plan(ada, 'One file', 'src/new.ts');
+    hold(ada, 'src/new.ts');
+    write(shop, 'src/new.ts', 'all\n');
+    stop(ada);
+    expect(change(agent('bob'), 'src/new.ts')).toBeUndefined();
+  });
+
+  it('is refused whatever else others left in the meantime, and git is not asked about them', () => {
+    halfDone('ada', 'src/engine.ts');
+    for (const user of ['eve', 'tom', 'kim', 'lea']) halfDone(user, `docs/of-${user}.txt`);
+    expect(change(agent('bob'), 'src/engine.ts')).toContain('Returns of ada');
+  });
+
+  it('is refused once for all the work that the file is a part of', () => {
+    halfDone('ada', 'src/engine.ts', shop);
+    halfDone('ben', 'src/engine.ts', shop);
+    halfDone('eve', 'src/engine.ts');
+    const bob = agent('bob');
+    const said = change(bob, 'src/engine.ts') ?? '';
+    expect([said.includes('Returns of ben'), said.includes('Returns of eve')]).toEqual([true, true]);
+    expect(change(bob, 'src/engine.ts')).toBeUndefined();
+  });
+
+  it('goes through for a planned file that somebody else has finished since, but not because I plan it myself', () => {
+    const ada = agent('ada');
+    plan(ada, 'Engine and types', 'src/engine.ts', 'src/types.ts');
+    hold(ada, 'src/types.ts');
+    write(shop, 'src/types.ts', 'half\n');
+    stop(ada);
+    const bob = agent('bob');
+    plan(bob, 'The engine too', 'src/engine.ts');
+    expect(change(bob, 'src/engine.ts')).toContain('Engine and types');
+    const ben = agent('ben');
+    hold(ben, 'src/engine.ts', Date.now() + 5);
+    expect(change(agent('cat'), 'src/engine.ts')).toBeUndefined();
+  });
+
+  it('is not refused for ever to an agent without a session', () => {
+    halfDone('ada', 'src/engine.ts');
+    expect(stopAtUnfinished(store.runtime, { repositoryId: store.repo.repositoryId, mine: [], folder: shop, now: Date.now() }, 'src/engine.ts')).toBeUndefined();
   });
 });
 

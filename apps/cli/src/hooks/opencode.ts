@@ -1,12 +1,11 @@
 import path from 'node:path';
-import { objectNews, openExistingRepoStore, resolveRepoIdentity, stopNews, taskNews } from '@context-workspace/runtime';
-import { mySessions } from '../client-sessions.js';
 import type { ClientProcess } from '../client-sessions.js';
-import { checkEdit } from '../edit-check.js';
+import { checkEdits } from '../edit-check.js';
+import { newsSince } from '../news.js';
 import { sessionSummary } from '../session-summary.js';
 import { recordShellChanges } from '../shell-changes.js';
 import { recordTurn } from '../turn.js';
-import { HOW_IT_WORKS, editedFiles, isConnected, worst } from './copilot.js';
+import { HOW_IT_WORKS, editedFiles, isConnected } from './copilot.js';
 import { parse, text } from './input.js';
 
 /**
@@ -32,32 +31,14 @@ interface Caller {
 }
 
 const EDIT_TOOLS = ['apply_patch', 'edit', 'multiedit', 'patch', 'write'];
-const MOST_NEWS = 6;
 
 function beforeTool(tool: string, args: unknown, who: Caller): Answer {
   if (!EDIT_TOOLS.includes(tool)) return {};
-  const files = editedFiles(args).map((file) => path.resolve(who.projectDir, file));
-  const check = (hold: boolean): ReturnType<typeof worst> => worst(files.map((file) => checkEdit({ file, ...who, hold })));
-  const refused = check(false) ?? check(true);
+  const refused = checkEdits({ files: editedFiles(args).map((file) => path.resolve(who.projectDir, file)), ...who });
   if (refused === undefined) return {};
   // A plugin cannot ask the developer, so the agent has to.
   if (refused.kind === 'deny') return { deny: refused.reason };
   return { deny: `CONFIRM: ${refused.reason} Ask the developer. If they agree, call context_lease for this file with confirmed: true, then try again.` };
-}
-
-function news({ projectDir, me, env, now }: Caller, since: number): string[] {
-  const repo = resolveRepoIdentity(projectDir, env);
-  const store = openExistingRepoStore(repo, env);
-  if (store === undefined) return [];
-  try {
-    const { runtime } = store;
-    const at = { repositoryId: repo.repositoryId, mine: mySessions(store, me).map((session) => session.id) };
-    const tasks = taskNews(runtime, { ...at, now }).filter((task) => task.at >= since);
-    const others = [...tasks, ...objectNews(runtime, { ...at, since, maxText: 300 })].map((item) => item.text);
-    return [...stopNews(runtime, { ...at, folder: repo.rootPath, now, since }), ...others].slice(0, MOST_NEWS);
-  } finally {
-    store.runtime.db.close();
-  }
 }
 
 async function messageSent(prompt: string | undefined, who: Caller): Promise<Answer> {
@@ -87,7 +68,7 @@ export async function opencode(rawInput: string, env: NodeJS.ProcessEnv, now: nu
       answer = beforeTool(text(input['tool']) ?? '', input['args'], who);
       break;
     case 'after': {
-      const lines = typeof input['since'] === 'number' ? news(who, input['since']) : [];
+      const lines = typeof input['since'] === 'number' ? newsSince(who, input['since']) : [];
       const { durationMs } = input;
       const command = text(input['command']);
       const taken =

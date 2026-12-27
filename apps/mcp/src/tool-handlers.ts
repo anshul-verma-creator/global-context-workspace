@@ -10,8 +10,11 @@ import {
   isGone,
   leaseBlockers,
   noteToldOfStops,
+  noteWait,
   resolveResource,
+  seamCheck,
   sessionsOfWork,
+  stopAtUnfinished,
   taskOf,
   unfinishedWork,
 } from '@context-workspace/runtime';
@@ -131,7 +134,7 @@ const reportIntent: ToolHandler = (ctx, args, now) => {
   );
   if (isFailure(write)) return write;
   closeReplaced(ctx, resources, createdId(write));
-  ctx.runtime.rawSessions.reopenWork(ctx.identity.sessionId);
+  ctx.runtime.rawSessions.reopenWork(ctx.identity.sessionId, now);
   const task = taskOf(description);
   if (task !== undefined && ctx.runtime.rawSessions.getById(ctx.identity.sessionId)?.task === undefined) {
     ctx.runtime.rawSessions.setTask(ctx.identity.sessionId, task, now);
@@ -286,7 +289,14 @@ function acquireLease(ctx: LocalAgentContext, args: Record<string, unknown>, now
 
   const found = ctx.conflicts.evaluate(repositoryId, sessionId, [resource], now);
   const refused = denial(found, confirmed);
-  if (refused !== undefined) return refused;
+  if (refused !== undefined) {
+    noteWait(ctx.runtime, sessionId, now);
+    return refused;
+  }
+
+  const isMine = myLeases(ctx, now).some((lease) => relateResources(resource, lease.resource) === 'same');
+  const stop = isMine ? undefined : stopAtUnfinished(ctx.runtime, { repositoryId, mine: [sessionId], folder: ctx.repo.rootPath, now }, resource);
+  if (stop !== undefined) return { isError: true, text: stop };
 
   const attempt = ctx.runtime.leases.acquire(
     {
@@ -622,6 +632,8 @@ const handoff: ToolHandler = (ctx, args, now) => {
   );
   if (isFailure(write)) return write;
 
+  // Before the work is closed: a new piece of work would begin after it.
+  const seam = seamCheck(ctx.runtime, { repositoryId, mine: [sessionId], folder: ctx.repo.rootPath, now });
   // Only after the handoff is stored: resolve my live intents and free my leases.
   const unclosed = closeWork(ctx, ctx.runtime.rawSessions.requireById(sessionId), now);
   const released = ctx.runtime.leases.release(repositoryId, sessionId, now);
@@ -636,7 +648,7 @@ const handoff: ToolHandler = (ctx, args, now) => {
   const object = write.objects[0];
   const compact = object !== undefined ? formatHandoff(handoffs, object) : '';
   const warning = unclosed > 0 ? `\nWARNING: ${String(unclosed)} intent(s) could not be closed` : '';
-  return { text: `Handoff created [${createdId(write)}]\n${compact}${redactionNote(write)}${freed}${warning}${reminder(ctx, now)}` };
+  return { text: `Handoff created [${createdId(write)}]\n${compact}${redactionNote(write)}${freed}${warning}${reminder(ctx, now)}${seam === '' ? '' : `\n\n${seam}`}` };
 };
 
 /** The id that unfinished work is listed under is the one of its session. */

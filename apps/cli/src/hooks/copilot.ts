@@ -2,8 +2,7 @@ import path from 'node:path';
 import { openExistingRepoStore, resolveRepoIdentity } from '@context-workspace/runtime';
 import { mySessions } from '../client-sessions.js';
 import type { ClientProcess } from '../client-sessions.js';
-import { checkEdit } from '../edit-check.js';
-import type { EditVerdict } from '../edit-check.js';
+import { checkEdits } from '../edit-check.js';
 import { sessionSummary } from '../session-summary.js';
 import { recordTurn } from '../turn.js';
 import { isRecord, parse, text } from './input.js';
@@ -46,21 +45,13 @@ export function editedFiles(toolArgs: unknown): string[] {
   return file === undefined ? [] : [file];
 }
 
-export function worst(verdicts: EditVerdict[]): Exclude<EditVerdict, { kind: 'pass' }> | undefined {
-  const refused = verdicts.filter((verdict) => verdict.kind !== 'pass');
-  return refused.find((verdict) => verdict.kind === 'deny') ?? refused[0];
-}
-
 /** What to print for one edit. Empty means no opinion, so VS Code asks for permission as usual. */
 export function preToolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
   const input = parse(rawInput);
   if (!EDIT_TOOLS.includes(text(input['toolName']) ?? '')) return '';
   const who = client(input, env);
   const files = editedFiles(input['toolArgs']).map((file) => path.resolve(text(input['cwd']) ?? who.projectDir, file));
-  const check = (hold: boolean): ReturnType<typeof worst> => worst(files.map((file) => checkEdit({ file, ...who, env, now, hold })));
-
-  // One patch may change several files. It is refused as a whole, so then none of them is held.
-  const refused = check(false) ?? check(true);
+  const refused = checkEdits({ files, ...who, env, now });
   return refused === undefined ? '' : JSON.stringify({ permissionDecision: refused.kind, permissionDecisionReason: refused.reason });
 }
 
@@ -89,6 +80,7 @@ export function turnStarted(rawInput: string, env: NodeJS.ProcessEnv, now: numbe
 }
 
 export function turnEnded(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
-  recordTurn({ turn: 'ended', ...client(parse(rawInput), env), env, now });
-  return '';
+  const input = parse(rawInput);
+  const toDo = recordTurn({ turn: 'ended', canGoOn: input['stop_hook_active'] !== true, ...client(input, env), env, now });
+  return toDo === '' ? '' : JSON.stringify({ decision: 'block', reason: toDo });
 }

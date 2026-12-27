@@ -25,7 +25,8 @@ function runGit(cwd: string, args: string[]): string | undefined {
   try {
     const out = execFileSync('git', args, {
       cwd,
-      timeout: 3000,
+      // On a busy computer it takes seconds. Without its answer the folder would count as another project.
+      timeout: 10_000,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
@@ -135,7 +136,21 @@ export function isProjectFolder(dir: string, env: NodeJS.ProcessEnv = process.en
   });
 }
 
+let remembered: Map<string, RepoIdentity> | undefined;
+
+/** For a process that lives for a single question, such as a hook. Asking git again takes longer than all the rest. */
+export function rememberRepoIdentities(): void {
+  remembered ??= new Map();
+}
+
 export function resolveRepoIdentity(cwd: string, env: NodeJS.ProcessEnv = process.env): RepoIdentity {
+  const key = `${env['CONTEXT_REPOSITORY_ID'] ?? ''}\n${cwd}`;
+  const repo = remembered?.get(key) ?? askGit(cwd, env);
+  remembered?.set(key, repo);
+  return repo;
+}
+
+function askGit(cwd: string, env: NodeJS.ProcessEnv): RepoIdentity {
   const topLevel = runGit(cwd, ['rev-parse', '--show-toplevel']);
   const inGit = topLevel !== undefined && topLevel.length > 0 && !isUserFolder(path.resolve(cwd, topLevel));
   const rootPath = inGit ? realpath(path.resolve(cwd, topLevel)) : realpath(cwd);

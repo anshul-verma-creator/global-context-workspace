@@ -84,7 +84,9 @@ describe('work of a killed agent', { timeout: 60_000 }, () => {
     }
     expect(asked).toContain('No other agent is at work on this project now, but there is unfinished work, see below.');
 
-    // Nobody waits for an agent that is gone.
+    // Nobody waits for an agent that is gone. Whoever has read of its work and still begins with one of its files is told again, once.
+    const stopped = await until((text) => text.startsWith('NOT YET'), async () => (await bob.call('context_lease', { action: 'acquire', resource: 'engine.ts' })).text);
+    expect(stopped).toMatch(/^NOT YET: engine\.ts is part of work that another agent left half-finished/);
     const lease = await bob.call('context_lease', { action: 'acquire', resource: 'engine.ts' });
     expect(lease.text).toMatch(/^Lease acquired/);
     expect(lease.text).not.toContain('antigravity');
@@ -116,6 +118,21 @@ describe('work of a killed agent', { timeout: 60_000 }, () => {
     expect(folderIn(text)).toBe(fs.realpathSync.native(own));
     await second.call('context_handoff', { action: 'create', summary: 'something else' });
     expect(await until(found, firstMessage)).toContain('Not committed: engine.ts.');
+  });
+
+  it('stops OpenCode once at the first of its files, also in the middle of a patch, whatever its model has read', async () => {
+    const bob = await agent('opencode', 'bob');
+    await killedMidway();
+    const edit = async (...files: string[]): Promise<string> => {
+      const patchText = ['*** Begin Patch', ...files.map((file) => `*** Update File: ${file}`), '*** End Patch'].join('\n');
+      const answer = await ask({ event: 'before', tool: 'apply_patch', args: { patchText } }, process.pid);
+      return (answer as { deny?: string }).deny ?? '';
+    };
+    const held = async (): Promise<string> => (await bob.call('context_lease', { action: 'check', resource: 'other.ts' })).text;
+    expect(await edit('other.ts', 'engine.ts')).toMatch(/^NOT YET: engine\.ts/);
+    expect(await held()).toBe("Free: 'other.ts'");
+    expect(await edit('other.ts', 'engine.ts')).toBe('');
+    expect(await held()).toMatch(/^Held: you hold/);
   });
 
   const NEWS = /STOPPED antigravity \(ada\) #.{4} without handing over: Build the supplier returns with a debit note; its files are in .+/g;

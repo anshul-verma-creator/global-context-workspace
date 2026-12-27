@@ -20,7 +20,9 @@ const SHELL = {
 };
 const AFTER = { PostToolUse: [SHELL], PostToolUseFailure: [SHELL] };
 const TURN = { hooks: [{ type: 'command', command: 'node', args: [CLI, 'hook', 'turn'], timeout: 15, async: true }] };
-const TURNS = { UserPromptSubmit: [TURN], Stop: [TURN] };
+/** Not in the background: its answer can make Claude go on. */
+const END = { hooks: [{ type: 'command', command: 'node', args: [CLI, 'hook', 'turn'], timeout: 15 }] };
+const TURNS = { UserPromptSubmit: [TURN], Stop: [END] };
 /** No matcher: every way a session can start. */
 const START = { hooks: [{ type: 'command', command: 'node', args: [CLI, 'hook', 'session-start'], timeout: 15 }] };
 
@@ -66,7 +68,7 @@ describe('installHooks', () => {
     install();
     expect(read()).toEqual({
       permissions: { allow: ['Bash(ls)'] },
-      hooks: { PreToolUse: [theirs, OURS, USE], ...AFTER, SessionStart: [START], ...TURNS, Stop: [...stop, TURN] },
+      hooks: { PreToolUse: [theirs, OURS, USE], ...AFTER, SessionStart: [START], ...TURNS, Stop: [...stop, END] },
     });
   });
 
@@ -93,7 +95,7 @@ describe('installHooks', () => {
         PostToolUseFailure: [{ ...SHELL, hooks: [{ ...SHELL.hooks[0], args: [moved, 'hook', 'shell-changes'] }] }],
         SessionStart: [{ hooks: [{ ...START.hooks[0], args: [moved, 'hook', 'session-start'] }] }],
         UserPromptSubmit: [{ hooks: [{ ...TURN.hooks[0], args: [moved, 'hook', 'turn'] }] }],
-        Stop: [{ hooks: [{ ...TURN.hooks[0], args: [moved, 'hook', 'turn'] }] }],
+        Stop: [{ hooks: [{ ...END.hooks[0], args: [moved, 'hook', 'turn'] }] }],
       },
     });
   });

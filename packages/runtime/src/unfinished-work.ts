@@ -18,8 +18,8 @@ const SLACK_MS = 1000;
 
 export interface UnfinishedWork {
   session: LocalSession;
-  /** Its newest open plan. */
-  plan?: { id: string; text: string };
+  /** Its newest open plan, with the files it names. */
+  plan?: { id: string; text: string; files: string[] };
   /**
    * 'written': there are files or commits that nobody has taken over. 'copied': its files are in the newcomer's
    * folder, not committed, and the one who went on with them has stopped too. 'nothing': only a plan. 'unknown': git
@@ -60,6 +60,13 @@ export interface Newcomer {
   now: number;
   /** For all questions to git together. */
   gitBudgetMs?: number;
+}
+
+interface Question extends Newcomer {
+  /** Only of agents whose end was noticed later than that. */
+  stoppedAfter?: number;
+  /** Only of these agents. */
+  only?: (session: LocalSession) => boolean;
 }
 
 // ---------------------------------------------------------------- who held or planned what
@@ -222,12 +229,29 @@ class Leftovers {
     return this.entry('unknown', session, plan, { ...(folder !== undefined ? { folder } : {}), place: 'other', written: [], files: this.heldBy(session), commits: [] });
   }
 
+  /** Without asking git: it held or planned the file, or the one in its own worktree was written since it came. */
+  mayHaveChanged(file: string, session: LocalSession): boolean {
+    const { id, folder, startedAt } = session;
+    if (this.claims.last(file, (other) => other === id) !== undefined) return true;
+    return folder !== undefined && (changedAt(path.join(folder, file)) ?? 0) + SLACK_MS > startedAt && isLinkedWorktree(folder);
+  }
+
+  /** It has written the file, or others of its plan and nobody has taken over this one. */
+  isPartOf(file: string, { session, plan, files, commits }: UnfinishedWork): boolean {
+    const isSame = (other: string): boolean => keyOf(other) === keyOf(file);
+    const written = [...files, ...commits.flatMap((commit) => commit.files)];
+    if (written.some(isSame)) return true;
+    if (written.length === 0 || plan?.files.some(isSame) !== true) return false;
+    const own = this.claims.last(file, (id) => id === session.id)?.at ?? 0;
+    return (this.claims.last(file, (id) => id !== session.id && !this.me.mine.includes(id))?.at ?? 0) <= own;
+  }
+
   private entry(evidence: UnfinishedWork['evidence'], session: LocalSession, plan: ContextObject | undefined, found: Found): UnfinishedWork {
     const { folder, place, files, commits } = found;
     const mayBeCopied = evidence === 'written' && folder !== undefined && place !== 'here';
     return {
       session,
-      ...(plan !== undefined ? { plan: { id: plan.id, text: textOf(plan) } } : {}),
+      ...(plan !== undefined ? { plan: { id: plan.id, text: textOf(plan), files: filesOf(plan) } } : {}),
       evidence,
       likely: this.likely(evidence, session, plan, found),
       ...(folder !== undefined ? { folder } : {}),
@@ -397,33 +421,36 @@ function handedOver(runtime: ContextRuntime, repositoryId: string, plans: Contex
 }
 
 /** Agents that are gone, had something to do and did not hand it over, the last seen first. */
-function candidates(runtime: ContextRuntime, input: Newcomer & { stoppedAfter?: number }, recent: LocalSession[], plans: ContextObject[]): LocalSession[] {
-  const { repositoryId, mine, nativeSessionId, stoppedAfter } = input;
+function candidates(runtime: ContextRuntime, input: Question, recent: LocalSession[], plans: ContextObject[]): LocalSession[] {
+  const { repositoryId, mine, nativeSessionId, stoppedAfter, only = () => true } = input;
   const isNews = (session: LocalSession): boolean => stoppedAfter === undefined || (session.endedAt !== undefined && session.endedAt > stoppedAfter);
   const isMine = (session: LocalSession): boolean => mine.includes(session.id) || (nativeSessionId !== undefined && session.nativeSessionId === nativeSessionId);
   const planning = new Set(plans.filter((plan) => plan.status === 'active').map((plan) => plan.provenance.sessionId));
   const isClosed = handedOver(runtime, repositoryId, plans);
   const running = recent.filter((session) => !isGone(session));
   return recent
-    .filter((session) => session.workClosedAt === undefined && isNews(session) && !isMine(session) && isGone(session))
+    .filter((session) => session.workClosedAt === undefined && only(session) && isNews(session) && !isMine(session) && isGone(session))
     .filter((session) => (session.task !== undefined || planning.has(session.id)) && !isClosed(session) && !running.some((other) => wentOn(other, session)));
 }
 
-/**
- * The work of agents that are gone and did not hand it over, as long as something speaks for it being unfinished.
- * With `stoppedAfter`, only of those whose end was noticed later than that.
- */
-export function unfinishedWork(runtime: ContextRuntime, input: Newcomer & { stoppedAfter?: number }): Unfinished {
+/** Who may have left something, with what is needed to look at it. Undefined when there is nobody. */
+function whoLeft(runtime: ContextRuntime, input: Question): { left: LocalSession[]; leftovers: Leftovers } | undefined {
   const { repositoryId, now } = input;
-  const result: Unfinished = { works: [], more: [], earlier: [], unseen: [] };
   runtime.rawSessions.endKilled(repositoryId, now);
   const recent = runtime.rawSessions.listSeenSince(repositoryId, now - SEEN_WITHIN_MS);
-  if (!recent.some((session) => session.workClosedAt === undefined && isGone(session))) return result;
+  if (!recent.some((session) => session.workClosedAt === undefined && isGone(session))) return undefined;
   const plans = runtime.objects.list({ repositoryId, types: ['INTENT'], limit: 500 }).sort((a, b) => b.createdAt - a.createdAt);
   const left = candidates(runtime, input, recent, plans);
-  if (left.length === 0) return result;
+  if (left.length === 0) return undefined;
+  return { left, leftovers: new Leftovers(runtime, input, recent, plans, Math.min(...left.map((session) => session.startedAt))) };
+}
 
-  const leftovers = new Leftovers(runtime, input, recent, plans, Math.min(...left.map((session) => session.startedAt)));
+/** The work of agents that are gone and did not hand it over, as long as something speaks for it being unfinished. */
+export function unfinishedWork(runtime: ContextRuntime, input: Question): Unfinished {
+  const result: Unfinished = { works: [], more: [], earlier: [], unseen: [] };
+  const who = whoLeft(runtime, input);
+  if (who === undefined) return result;
+  const { left, leftovers } = who;
   const telling = left.filter((session) => leftovers.isTelling(session));
   const found: UnfinishedWork[] = [];
   for (const session of [...telling, ...left.filter((one) => !telling.includes(one))]) {
@@ -435,4 +462,18 @@ export function unfinishedWork(runtime: ContextRuntime, input: Newcomer & { stop
   }
   const works = [...found.filter((work) => work.likely === 'unfinished'), ...found.filter((work) => work.likely === 'unclear')];
   return { ...result, works: works.slice(0, MOST_WORKS), more: works.slice(MOST_WORKS), earlier: found.filter((work) => work.likely === 'finished') };
+}
+
+/**
+ * All unfinished work that this file is a part of: somebody who is gone has changed it, or planned to and changed
+ * others. Git is asked only about agents that can have to do with it.
+ */
+export function unfinishedWorkOn(runtime: ContextRuntime, input: Question, file: string): UnfinishedWork[] {
+  const who = whoLeft(runtime, input);
+  if (who === undefined) return [];
+  const { left, leftovers } = who;
+  return left
+    .filter((session) => leftovers.mayHaveChanged(file, session))
+    .flatMap((session) => leftovers.of(session) ?? [])
+    .filter((work) => work.likely === 'unfinished' && leftovers.isPartOf(file, work));
 }

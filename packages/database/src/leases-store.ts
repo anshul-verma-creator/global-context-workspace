@@ -119,8 +119,8 @@ export class LeasesStore {
           // A hook only keeps the lease alive; what the agent asked for stays as it asked.
           const kept = source === 'hook' ? { ttlMs: own.ttl_ms, source: own.source } : { ttlMs, source };
           this.db
-            .prepare('UPDATE leases SET expires_at = ?, ttl_ms = ?, source = ? WHERE id = ?')
-            .run(req.now + kept.ttlMs, kept.ttlMs, kept.source, own.id);
+            .prepare('UPDATE leases SET expires_at = ?, ttl_ms = ?, source = ?, asked_at = ? WHERE id = ?')
+            .run(req.now + kept.ttlMs, kept.ttlMs, kept.source, req.now, own.id);
           return { granted: true, lease: this.requireById(own.id), renewed: true };
         }
 
@@ -142,8 +142,8 @@ export class LeasesStore {
           .prepare(
             `INSERT INTO leases (
                id, repository_id, resource, resource_key, session_id, agent_id,
-               holder_label, reason, branch, granted_at, expires_at, ttl_ms, source, status
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+               holder_label, reason, branch, granted_at, asked_at, expires_at, ttl_ms, source, status
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
           )
           .run(
             id,
@@ -155,6 +155,7 @@ export class LeasesStore {
             req.holderLabel,
             req.reason ?? null,
             req.branch ?? null,
+            req.now,
             req.now,
             req.now + ttlMs,
             ttlMs,
@@ -223,6 +224,20 @@ export class LeasesStore {
       .prepare<[string, number], { sessionId: string; resource: string; at: number }>(
         `SELECT session_id AS sessionId, resource, MAX(expires_at - ttl_ms) AS at FROM leases
          WHERE repository_id = ? AND expires_at - ttl_ms >= ?
+         GROUP BY session_id, resource`,
+      )
+      .all(repositoryId, since);
+  }
+
+  /**
+   * Who asked for what since then, and when last: with each edit that a hook sees, and with each call for the file.
+   * Unlike the end of a lease, this does not move when the agent does something else.
+   */
+  listAskedSince(repositoryId: string, since: number): { sessionId: string; resource: string; at: number }[] {
+    return this.db
+      .prepare<[string, number], { sessionId: string; resource: string; at: number }>(
+        `SELECT session_id AS sessionId, resource, MAX(COALESCE(asked_at, granted_at)) AS at FROM leases
+         WHERE repository_id = ? AND COALESCE(asked_at, granted_at) >= ?
          GROUP BY session_id, resource`,
       )
       .all(repositoryId, since);

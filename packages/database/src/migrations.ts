@@ -336,6 +336,20 @@ const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    version: 18,
+    description: 'Record since when a session is at its present work, what it was told once, and when it last asked for a file',
+    up: `
+      ALTER TABLE sessions ADD COLUMN work_since INTEGER;
+      ALTER TABLE leases ADD COLUMN asked_at INTEGER;
+      CREATE TABLE IF NOT EXISTS session_marks (
+        session_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        at INTEGER NOT NULL,
+        PRIMARY KEY (session_id, name)
+      );
+    `,
+  },
 ];
 
 /**

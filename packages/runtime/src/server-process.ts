@@ -12,9 +12,13 @@ export function isRunning(pid: number): boolean {
   }
 }
 
-/** This process, as a session records which server it belongs to. */
+/** A process of this system, as a session records which one it belongs to. */
+export function processName(pid: number): string {
+  return `${SYSTEM}${String(pid)}`;
+}
+
 export function thisProcess(): string {
-  return `${SYSTEM}${String(process.pid)}`;
+  return processName(process.pid);
 }
 
 /** False for a container or WSL that shares the store: nobody here can ask about its processes. */

@@ -47,7 +47,8 @@ const at = (id: string, minute: number): { repositoryId: string; mine: string[];
 const seams = (id: string, minute: number): string[] => seamsOf(store.runtime, at(id, minute)).map(({ other, files }) => `${other.userId}: ${files.join(',')}`);
 
 beforeEach(() => {
-  start = Date.now() - 600 * MINUTE;
+  // Not in the past: an agent from before the computer started counts as gone, and a test machine starts for each run.
+  start = Date.now();
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-seams-'));
   store = openRepoStore({ cwd: tmp, env: { CONTEXT_HOME: path.join(tmp, 'home') } });
 });

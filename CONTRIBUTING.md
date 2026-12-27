@@ -29,6 +29,10 @@ Try your copy with your own editors: `node apps/cli/dist/cli.js setup`. It enter
 
 The first idea of this project also had a server for several computers. It was never finished; its code and plans are in the branch [`archive/cloud-server-and-plans`](https://github.com/anshul-verma-creator/global-context-workspace/tree/archive/cloud-server-and-plans).
 
+## Releases
+
+Raise the version in `packages/npm/package.json`, describe it in [CHANGELOG.md](CHANGELOG.md), and push a tag with the same number, such as `v0.1.1`. GitHub builds the package, tries it, and publishes it as a release.
+
 ## Rules
 
 - A test first, for every fault. Lint and type checks have to pass.

@@ -92,9 +92,10 @@ describe('shell-changes hook', { timeout: 30_000 }, () => {
     // Bob took it while this command ran.
     expect(await ranCommand('alice', { durationMs: 60_000 })).toBe('');
 
-    await new Promise((resolve) => setTimeout(resolve, 2500));
+    // Long enough that Bob's lease lies before the command, also when the hook starts late on a busy computer.
+    await new Promise((resolve) => setTimeout(resolve, 6000));
     write(path.join(repo, 'src/held.ts'));
-    const told = await ranCommand('alice', { durationMs: 100 });
+    const told = await ranCommand('alice', { durationMs: 3000 });
     expect(told).toContain('src/held.ts');
     expect(told).toContain('`node build.js`');
   });

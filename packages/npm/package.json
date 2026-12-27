@@ -11,7 +11,7 @@
     "directory": "packages/npm"
   },
   "bugs": "https://github.com/anshul-verma-creator/global-context-workspace/issues",
-  "homepage": "https://github.com/anshul-verma-creator/global-context-workspace/tree/main/packages/npm#readme",
+  "homepage": "https://github.com/anshul-verma-creator/global-context-workspace#readme",
   "type": "module",
   "engines": {
     "node": ">=22.14"

@@ -40,6 +40,9 @@ function isOurs(handler: unknown, hookCommand: string): boolean {
   );
 }
 
+/** The package of the newest release. */
+const DOWNLOAD = 'https://github.com/anshul-verma-creator/global-context-workspace/releases/latest/download/context-workspace.tgz';
+
 /** One word for `sh`, whatever is in it. */
 export function forShell(text: string): string {
   return /^[\w./-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`;
@@ -76,7 +79,7 @@ export function requireMainCheckout(cliPath: string, option: string): void {
 export function requireLastingCopy(cliPath: string, command: string): void {
   requireMainCheckout(cliPath, command);
   if (/[\\/](_npx|dlx|dlx-[^\\/]+|xfs-[^\\/]+|bunx-[^\\/]+)[\\/]/.test(cliPath)) {
-    throw new Error(`this copy is kept only for a while, and your editors need one that stays. Run this instead:\n  npm install -g context-workspace\n  context ${command}`);
+    throw new Error(`this copy is kept only for a while, and your editors need one that stays. Run this instead:\n  npm install -g ${DOWNLOAD}\n  context ${command}`);
   }
 }
 

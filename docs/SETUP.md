@@ -1,25 +1,25 @@
-# Local setup: connect your agents
+# Setup in detail
 
 ## What you get
 
 A local MCP server that lets different AI coding agents on one machine (for example Claude Code and Cursor) share memory about one repository and avoid editing the same file at once. Each agent starts its own `node apps/mcp/dist/cli.js` process over stdio. All processes read and write one SQLite database kept outside your repository. The server offers eleven tools: `context_search`, `context_get`, `context_current`, `context_handoff`, `context_report_decision`, `context_report_intent`, `context_report_placeholder`, `context_report_question`, `context_conflicts`, `context_lease` and `context_resolve`.
 
-Agents call the tools themselves; nothing captures their work passively yet (roadmap LE-50, LE-51). Claude Code can do two things without calling any tool: start each session with the shared context, and be stopped from editing a file another agent holds. See "Hooks: shared context and conflicting edits" below. For everything else, paste the block from `docs/AGENT_INSTRUCTIONS.md` into your repository so they do.
+The hooks below reserve files and tell each agent about the others by themselves. Everything else, such as recording a decision, an agent does with the tools. For an editor without hooks, paste the block from [AGENT_INSTRUCTIONS.md](AGENT_INSTRUCTIONS.md) into your repository.
 
-Nothing leaves your machine. This server does not talk to the cloud server.
+Nothing leaves your machine.
 
 ## The short way
 
 ```sh
-npm install -g context-workspace
+npm install -g https://github.com/anshul-verma-creator/global-context-workspace/releases/latest/download/context-workspace.tgz
 context setup
 ```
 
-This connects Claude Code, VS Code, Cursor, Codex, OpenCode and Antigravity, whichever are on this computer, with the server and the hooks described below. `context setup --undo` takes it back. See [the readme of the package](../packages/npm/README.md). The rest of this page is for a copy built from this repository, and explains what the parts do. `node apps/cli/dist/cli.js setup` does the same with such a copy.
+This connects Claude Code, VS Code, Cursor, Codex, OpenCode and Antigravity, whichever are on this computer, with the server and the hooks described below. `context setup --undo` takes it back. See [the readme](../README.md). The rest of this page is for a copy built from this repository, and explains what the parts do. `node apps/cli/dist/cli.js setup` does the same with such a copy.
 
 ## Prerequisites
 
-- Node.js 22 or newer
+- Node.js 22.14 or newer
 - pnpm 10 or newer
 - git
 
@@ -335,8 +335,6 @@ Run this yourself with two different clients open on the same repository. Call t
 6. A writes a handoff (`context_handoff`, action `create`). B's lease on the file now succeeds.
 7. B calls `context_handoff` with action `get` and sees A's handoff.
 8. Close A's client. In B, `context_conflicts` shows none of A's leases.
-
-Note any client that rejects a tool name or the protocol version in step 1. Record the results in `docs/BUILD_STATUS.md` under "Local multi-agent — real clients".
 
 To check the edit hook, open two Claude Code sessions in the repository. Ask the first to change a file, then ask the second to change the same file: the second is refused and names the first. `status` shows the lease as "taken by editing".
 

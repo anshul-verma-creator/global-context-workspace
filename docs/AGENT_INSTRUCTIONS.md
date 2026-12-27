@@ -1,6 +1,6 @@
 # Agent instructions
 
-Paste the block below into your repository's `CLAUDE.md`, `AGENTS.md` or editor rules file (for example `.cursor/rules`), so every agent that works there uses the context tools the same way. Setup of the server itself is in `docs/LOCAL_SETUP.md`.
+Paste the block below into your repository's `CLAUDE.md`, `AGENTS.md` or editor rules file (for example `.cursor/rules`), so every agent that works there uses the context tools the same way. Setup of the server itself is in [SETUP.md](SETUP.md).
 
 ```markdown
 ## Shared context (MCP server: context-workspace)

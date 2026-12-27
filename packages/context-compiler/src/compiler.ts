@@ -6,7 +6,7 @@ import {
   heuristicEstimator,
 } from '@context-workspace/steno';
 import type { StenoBlock, StenoDocument } from '@context-workspace/steno';
-import { TokenBudgetExceededError, createLogger } from '@context-workspace/shared';
+import { createLogger } from '@context-workspace/shared';
 import type { TokenEstimator } from '@context-workspace/steno';
 
 const log = createLogger({ component: 'context-compiler' });

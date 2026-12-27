@@ -1,9 +1,11 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../apps/mcp/dist/cli.js');
+/** One server of Antigravity serves all its chats and projects, so its session lasts as long as the program. This stands in for it. */
+const ANTIGRAVITY = path.join(path.dirname(fileURLToPath(import.meta.url)), 'antigravity-host.mjs');
 const REQUEST_TIMEOUT_MS = 8_000;
 const STOP_TIMEOUT_MS = 5_000;
 
@@ -30,6 +32,8 @@ export interface StdioAgent {
   /** Resolves when the child has exited. */
   exited: Promise<void>;
   nonJsonStdout: string[];
+  /** The server, or the program that runs it. */
+  child: ChildProcess;
 }
 
 interface Pending {
@@ -54,12 +58,15 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
     delete env[key];
   }
   Object.assign(env, opts.env);
-  const child = spawn(process.execPath, [CLI], {
+  const isAntigravity = opts.clientName.startsWith('antigravity');
+  const child = spawn(process.execPath, isAntigravity ? [ANTIGRAVITY, CLI] : [CLI], {
     cwd: opts.cwd,
-    stdio: ['pipe', 'pipe', 'pipe'],
+    stdio: isAntigravity ? ['pipe', 'pipe', 'pipe', 'ipc'] : ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
     env,
   });
+  if (child.stdin === null || child.stdout === null || child.stderr === null) throw new Error('the server has no pipes');
+  const { stdin, stdout } = child;
 
   let stderr = '';
   child.stderr.setEncoding('utf8');
@@ -67,8 +74,8 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
     stderr += chunk;
   });
 
-  // One server of Antigravity serves all projects, so its agents name theirs with every call.
-  const project = opts.clientName.startsWith('antigravity') ? { project: opts.cwd } : {};
+  // The agents of Antigravity name their project with every call.
+  const project = isAntigravity ? { project: opts.cwd } : {};
   const nonJsonStdout: string[] = [];
   const pending = new Map<number, Pending>();
   let nextId = 1;
@@ -99,11 +106,11 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
     resolveExited();
   });
   // A write racing the child's exit raises EPIPE on stdin; record it instead of crashing the runner.
-  child.stdin.on('error', (err) => {
+  stdin.on('error', (err) => {
     stderr += `stdin error: ${String(err)}\n`;
   });
 
-  const rl = readline.createInterface({ input: child.stdout, terminal: false });
+  const rl = readline.createInterface({ input: stdout, terminal: false });
   rl.on('line', (line) => {
     let msg: unknown;
     try {
@@ -127,7 +134,7 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
 
   function request(label: string, method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
     return new Promise((resolve, reject) => {
-      if (exitedFlag || child.stdin.destroyed || !child.stdin.writable) {
+      if (exitedFlag || stdin.destroyed || !stdin.writable) {
         reject(new Error(`${label}: process is not running\nstderr: ${stderr}`));
         return;
       }
@@ -137,7 +144,7 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
         reject(new Error(`${label}: no answer within ${String(REQUEST_TIMEOUT_MS)} ms\nstderr: ${stderr}`));
       }, REQUEST_TIMEOUT_MS);
       pending.set(id, { label, resolve, reject, timer });
-      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`, (err) => {
+      stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`, (err) => {
         if (err) {
           clearTimeout(timer);
           pending.delete(id);
@@ -162,6 +169,7 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
   }
 
   return {
+    child,
     nonJsonStdout,
     exited,
     async call(tool, args): Promise<CallResult> {
@@ -182,7 +190,7 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
     },
     async stop(): Promise<void> {
       if (exitedFlag) return;
-      child.stdin.end();
+      stdin.end();
       const timeout = new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), STOP_TIMEOUT_MS).unref());
       if ((await Promise.race([exited.then(() => 'exit' as const), timeout])) === 'timeout') {
         child.kill('SIGKILL');

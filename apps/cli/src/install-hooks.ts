@@ -11,7 +11,8 @@ const HOOKS = [
   { event: 'PostToolUseFailure', command: 'shell-changes', matcher: 'Bash|PowerShell', async: true },
   { event: 'SessionStart', command: 'session-start' },
   { event: 'UserPromptSubmit', command: 'turn', async: true },
-  { event: 'Stop', command: 'turn', async: true },
+  // Not in the background: its answer can make Claude go on.
+  { event: 'Stop', command: 'turn' },
 ];
 /** Seconds. A hook that takes longer is abandoned by Claude Code and the edit or the session goes ahead. */
 const TIMEOUT_S = 15;
@@ -39,7 +40,7 @@ function isOurs(handler: unknown, hookCommand: string): boolean {
   );
 }
 
-function readSettings(file: string): Json {
+export function readSettings(file: string): Json {
   if (!fs.existsSync(file)) return {};
   // Windows PowerShell 5.1 writes a byte-order mark, which JSON.parse refuses.
   const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
@@ -76,7 +77,7 @@ export function hookSettingsFile(input: {
 }): string {
   const [option, ...rest] = input.options;
   if (rest.length > 0 || (option !== undefined && option !== '--local' && option !== '--user')) {
-    throw new Error('install-hooks takes nothing, --local, --user, --vscode or --opencode');
+    throw new Error('install-hooks takes nothing, --local, --user, --vscode, --opencode or --antigravity');
   }
   if (option !== '--user') {
     return path.join(input.repoRoot(), '.claude', option === '--local' ? 'settings.local.json' : 'settings.json');

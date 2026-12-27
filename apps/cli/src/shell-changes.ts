@@ -4,7 +4,7 @@ import path from 'node:path';
 import { BY_PRODUCTS, isProjectFolder, openExistingRepoStore, resolveRepoIdentity } from '@context-workspace/runtime';
 import type { ClientProcess } from './client-sessions.js';
 import { mySessions } from './client-sessions.js';
-import { checkInStore, gitCheckoutOf } from './edit-check.js';
+import { gitCheckoutOf, holdInStore } from './edit-check.js';
 
 /** A command that rewrites more files than this, such as a formatter, claims only the newest ones. */
 const MOST_FILES = 20;
@@ -89,7 +89,7 @@ export function recordShellChanges(input: {
         .map((lease) => lease.resource),
     );
     const files = changedSince(root, checkout === undefined ? everyFile(root) : uncommitted(root), since, now);
-    const taken = files.filter((file) => !theirs.has(file) && checkInStore(store, file, me, now).kind === 'deny');
+    const taken = files.filter((file) => !theirs.has(file) && holdInStore(store, file, me, now).kind === 'deny');
     if (taken.length === 0) return '';
     return (
       `While your terminal command \`${input.command.slice(0, 100)}\` ran, these files changed although another agent holds them: ${taken.join(', ')}. ` +

@@ -1,4 +1,4 @@
-import { checkEdit } from '../edit-check.js';
+import { checkEdits } from '../edit-check.js';
 import type { ClientProcess } from '../client-sessions.js';
 import { pluginOf } from '../plugin-name.js';
 import { recordPluginUse } from '../plugin-use.js';
@@ -11,7 +11,7 @@ import type { Json } from './input.js';
 /**
  * Claude Code's hook contract, checked against https://code.claude.com/docs/en/hooks and
  * Claude Code 2.1.317: PreToolUse on 2026-12-22, SessionStart on 2026-12-23,
- * PostToolUse, UserPromptSubmit and Stop on 2026-12-24.
+ * PostToolUse, UserPromptSubmit and Stop on 2026-12-24, the answer to Stop on 2026-12-27.
  */
 
 function client(input: Json, env: NodeJS.ProcessEnv): { projectDir: string; me: ClientProcess } {
@@ -33,14 +33,14 @@ export function preToolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number
   const file = text(input['tool_input']['file_path']) ?? text(input['tool_input']['notebook_path']);
   if (file === undefined) throw new Error('the hook input names no file');
 
-  const verdict = checkEdit({ file, ...client(input, env), env, now });
-  if (verdict.kind === 'pass') return '';
+  const refused = checkEdits({ files: [file], ...client(input, env), env, now });
+  if (refused === undefined) return '';
 
   return JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
-      permissionDecision: verdict.kind,
-      permissionDecisionReason: verdict.reason,
+      permissionDecision: refused.kind,
+      permissionDecisionReason: refused.reason,
     },
   });
 }
@@ -58,17 +58,25 @@ export function toolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number): 
   return '';
 }
 
-/** Notes when a turn starts, with one line of what was asked, and when it ends. Runs in the background and prints nothing. */
+/** Notes when a turn starts, with one line of what was asked. Runs in the background and prints nothing. */
+function turnStarted(input: Json, env: NodeJS.ProcessEnv, now: number): string {
+  const prompt = text(input['prompt']);
+  // What a background task or another agent reports arrives as a prompt too, but nobody asked for it.
+  const asked = /<(task-notification|agent-message)\b/.test(prompt ?? '') ? undefined : prompt;
+  recordTurn({ turn: 'started', prompt: asked, ...client(input, env), env, now });
+  return '';
+}
+
+/** Notes when a turn ends. Claude goes on when something is left to do. */
+function turnEnded(input: Json, env: NodeJS.ProcessEnv, now: number): string {
+  const toDo = recordTurn({ turn: 'ended', canGoOn: input['stop_hook_active'] !== true, ...client(input, env), env, now });
+  return toDo === '' ? '' : JSON.stringify({ decision: 'block', reason: toDo });
+}
+
 export function turn(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
   const input = parse(rawInput);
-  const event = input['hook_event_name'];
-  if (event === 'UserPromptSubmit' || event === 'Stop') {
-    const prompt = text(input['prompt']);
-    // What a background task reports arrives as a prompt too, but nobody asked for it.
-    const asked = prompt?.includes('<task-notification>') === true ? undefined : prompt;
-    recordTurn({ turn: event === 'Stop' ? 'ended' : 'started', prompt: asked, ...client(input, env), env, now });
-  }
-  return '';
+  if (input['hook_event_name'] === 'UserPromptSubmit') return turnStarted(input, env, now);
+  return input['hook_event_name'] === 'Stop' ? turnEnded(input, env, now) : '';
 }
 
 /** Holds the files a terminal command changed. Runs in the background after it; Claude reads the answer on its next turn. */

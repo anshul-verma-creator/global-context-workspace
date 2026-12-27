@@ -4,13 +4,14 @@ import type { LocalSession } from '@context-workspace/database';
 import { oneLine } from '@context-workspace/shared';
 import { identityFromSession } from './agent-identity.js';
 import type { ContextRuntime } from './runtime.js';
-import { lastSeen, unfinishedWork } from './unfinished-work.js';
+import { lastSeen, unfinishedWork, unfinishedWorkOn } from './unfinished-work.js';
 import type { Newcomer, Unfinished, UnfinishedWork } from './unfinished-work.js';
 
 const MOST_FILES = 5;
 /** In lines that only add to an entry. */
 const FEW_FILES = 3;
 const MOST_CHATS = 3;
+const MOST_WORKS = 3;
 const MAX_PLAN = 300;
 const MAX_FILE = 120;
 const MAX_FOLDER = 500;
@@ -101,15 +102,19 @@ function describe(work: UnfinishedWork, now: number): string {
   ].join('\n');
 }
 
-function closing(works: UnfinishedWork[]): string {
+function howToGoOn(works: UnfinishedWork[]): string {
   const toCopy = works.some(({ evidence, place, files, changedHere }) => evidence === 'written' && place !== 'here' && files.length > changedHere.length);
   const toMerge = works.some(({ commits }) => commits.length > 0);
   return [
     'If your task is to go on with it: first read the plan and those files',
     ...(toCopy ? ['take them over with a copy command'] : []),
     ...(toMerge ? ['take over commits by merging their branch'] : []),
-    'then go on from there. Do not start again from zero. If your task is another one, leave those files as they are.',
+    'then go on from there. Do not start again from zero.',
   ].join(', ');
+}
+
+function closing(works: UnfinishedWork[]): string {
+  return `${howToGoOn(works)} If your task is another one, leave those files as they are.`;
 }
 
 /** They are most likely done, so they get one line. It gets shorter until it fits. */
@@ -177,4 +182,27 @@ export function noteToldOfStops(runtime: ContextRuntime, mine: string[], { works
   const sessions = [...[...works, ...more, ...earlier].map((work) => work.session), ...unseen];
   const until = Math.max(now, ...sessions.map((session) => session.endedAt ?? 0));
   for (const id of mine) runtime.rawSessions.noteStopsTold(id, until);
+}
+
+/**
+ * Why this change must not be made yet: the file is a part of work that an agent left half-finished. A weak model
+ * reads that such work exists and still writes it a second time, but it cannot pass over a refusal. Said once to each
+ * agent about each such work, so the same change goes through the next time.
+ */
+export function stopAtUnfinished(runtime: ContextRuntime, input: Newcomer, file: string): string | undefined {
+  // Without a session nothing could remember that it was said, and it would be said for ever.
+  if (input.mine.length === 0) return undefined;
+  const markOf = (session: LocalSession): string => `left:${session.id}`;
+  const only = (session: LocalSession): boolean => input.mine.every((id) => runtime.rawSessions.markedAt(id, markOf(session)) === undefined);
+  // All of them at once, or the next try would be refused as well.
+  const works = unfinishedWorkOn(runtime, { ...input, only }, file);
+  if (works.length === 0) return undefined;
+  for (const { session } of works) for (const id of input.mine) runtime.rawSessions.mark(id, markOf(session), input.now);
+  const shown = works.slice(0, MOST_WORKS);
+  return [
+    `NOT YET: ${oneLine(file, MAX_FILE)} is part of work that another agent left half-finished. Nothing was changed. You are told this once:`,
+    ...shown.map((work) => describe(work, input.now)),
+    howToGoOn(shown),
+    'When you have done that, or if your task is another one, make the same change again. It will go through.',
+  ].join('\n');
 }

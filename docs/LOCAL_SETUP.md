@@ -91,7 +91,7 @@ The third hook, `tool-use`, notes the name of each plugin, connector or skill a 
 
 After each terminal command (`Bash` or `PowerShell`), also when it failed, `shell-changes` finds the files that changed while it ran and lets the session hold them like edited ones. It runs in the background. It cannot stop the command: if another agent holds one of the files, Claude is told afterwards. In a git repository it looks at uncommitted files that are not ignored; elsewhere at the first 5000 files, without dependency and build folders. It claims the 20 newest at most. It misses deleted files, and what a command left running in the background changes later. If you or another agent without a lease change a file in the same folder while the command runs, the command gets the credit.
 
-The `turn` hook notes when you send a message and when Claude has answered, so that the live view can leave out idle sessions. It also keeps the first line of your request that says something, at most 200 characters, so that other agents hear what this one is building. Keys, tokens and passwords it recognises are taken out. The line stays in the store on your computer. It runs in the background.
+The `turn` hook notes when you send a message and when Claude has answered, so that the live view can leave out idle sessions. It also keeps the first line of your request that says something, at most 200 characters, so that other agents hear what this one is building. Keys, tokens and passwords it recognises are taken out. The line stays in the store on your computer. It runs in the background when you send a message. The end of an answer waits for it, about half a second, because it can make Claude go on (see [When two agents changed the same files](#when-two-agents-changed-the-same-files)).
 
 The edit check needs the MCP server above: it is how a session is recognised. If the check cannot do its job, the edit goes ahead and you see a message that it was not checked. Each edit takes about half a second longer. Files changed by terminal commands are not checked beforehand.
 
@@ -241,9 +241,25 @@ Put this in `~/.gemini/config/mcp_config.json`, without a `cwd`, then quit and r
 }
 ```
 
-Antigravity starts one server and uses it for every project, also when you open its interface in a browser with `agy --hub`. So for Antigravity, and for any server that starts in a program folder, your user folder or the top of a drive, the tools ask for one more argument: `project`, the absolute path of the project's folder. The agent fills it in. For a project in git, Antigravity can work in a copy of its own, a git worktree. Files in it do not collide with yours, but two agents can still build the same thing twice. So each agent is told what the others work on and in which folder. Antigravity appears in the live view once it has used a tool in a project. All its chats in one project count as one agent, so they do not block each other.
+Antigravity starts one server and uses it for every project, also when you open its interface in a browser with `agy --hub`. So for Antigravity, and for any server that starts in a program folder, your user folder or the top of a drive, the tools ask for one more argument: `project`, the absolute path of the project's folder. The agent fills it in. For a project in git, Antigravity can work in a copy of its own, a git worktree. Files in it do not collide with yours, but two agents can still build the same thing twice. So each agent is told what the others work on and in which folder. All its chats in one project count as one agent, so they do not block each other.
 
-Documentation used: https://antigravity.google/docs/mcp/?tab=ide (checked 2026-12-23).
+The model of Antigravity uses the tools for files it knows, but often forgets files it creates. Run this once, from the main checkout, so that nothing depends on the model, in every folder:
+
+```sh
+node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js install-hooks --antigravity
+```
+
+It adds one entry, `context-workspace`, to `~/.gemini/config/hooks.json`, which the app, the IDE and the command line of Antigravity all read, and leaves the entries of others alone. Quit and reopen Antigravity afterwards. Set `"enabled": false` in that entry to switch it off. From then on:
+
+- An edit of a file another agent holds is refused, and the model is told who holds it. Otherwise Antigravity holds the file, also a new one. When another agent holds the folder, Antigravity asks you.
+- With the first message of a chat the model is told who else is at work and what is recorded about the project, and with later messages and after terminal commands what is new since then.
+- The other agents are told the first line of what you asked, as described for the `turn` hook above, and Antigravity appears in the live view with your first message.
+- Files that a terminal command changed are held like edited ones.
+- Its session lasts as long as the program runs, also when you switch the server above off and on. The app, the IDE and the command line count as different agents when they run at the same time.
+
+If Node, this checkout or the store is missing or broken, Antigravity works as if the hooks were not there. An edit and a command take about half a second longer, and a message about two seconds on Windows. This works for chats in a project, in every project folder of the window, and creates the shared store when there is none.
+
+Documentation used: https://antigravity.google/docs/hooks (checked 2026-12-27) and https://antigravity.google/docs/mcp/?tab=ide (checked 2026-12-23).
 
 ### Other clients
 
@@ -253,13 +269,22 @@ Any client that can launch a stdio MCP server works: command `node`, one argumen
 
 If you close an agent in the middle of a task, or it crashes, another one can go on. Open it in the same project and write, for example, "continue the unfinished work in this project". It is told what the first one was asked to do, its plan, the folder it worked in, which files are not committed yet or which commits your branch does not have, and to copy or merge them instead of starting again.
 
-- Claude Code, VS Code and OpenCode are told by the hooks above when a session starts or with your message. Any agent is told by the first `context_current`.
+- Claude Code, VS Code, OpenCode and Antigravity are told by the hooks above when a session starts or with your message. Any agent is told by the first `context_current`.
 - Agents that are at work hear it once, with their next tool call, as a line that starts with `STOPPED`.
 - Work counts as unfinished when the agent is gone, did not write a handoff, and left files or commits that are not in your folder, or a plan of which nothing is written. In a folder that others use too, such as your own checkout, only files count that the agent planned or held. Work last seen more than seven days ago is not listed. The three surest are described, further ones only counted.
 - A chat that left no plan, and only changes in your checkout that are not committed, has most likely done its job. Such chats get one line together.
+- Reading that there is unfinished work is not enough for every model. So the first time an agent is about to change a file that is part of it, the change is refused once, with the words `NOT YET`, what the first agent was doing, and where its files are. The same change goes through the next time. This works with the hooks above and with `context_lease`.
 - Your own version of a file is safe: when your folder has other changes in it, the agent is told not to copy over them.
 - Work leaves the list when its files are committed or are the same in your folder, or when an agent calls `context_resolve` with the id it is listed with. Ask an agent to do that when you do not want the work any more. No file is touched by it.
 - In a project without git nobody can see what is finished, so an open plan stays listed until it is closed.
+
+## When two agents changed the same files
+
+Each agent tests its own part. What goes wrong is where the parts meet: a day report that leaves out the payments the other agent added. So when two agents worked at the same time and changed the same files, the one that finishes last is told to look at the whole: which files both changed, what the other one was asked and says it did, and to try a real case that uses both parts.
+
+- Claude Code, VS Code and Antigravity are told when their turn ends, and go on once. Any agent is told with its `context_handoff`. OpenCode hears it as a line that starts with `BOTH CHANGED`, while it works.
+- Each agent is told once about each other agent, and again only when that one has changed something since.
+- It does not count when the other one had finished before this agent was given its task, when it is still at work, or when it has already looked at the whole itself.
 
 ## Environment variables
 

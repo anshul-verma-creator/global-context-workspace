@@ -1,6 +1,6 @@
 # Global Context Workspace — Build Status
 
-_Last updated: 2026-12-23, together with the second slice of milestone M2: the Claude Code session-start hook (`apps/cli`)._
+_Last updated: 2026-12-27, together with the hooks for Antigravity, the stop at half-finished files and the check of files that two agents changed._
 
 This document replaces an earlier version that claimed all 30 phases were complete and 202 of 202 tests passing. That claim was not true. Everything below is taken from commands run on 2026-11-12, 2026-11-28, 2026-12-22 or 2026-12-23, or from reading the cited file. Where a number appears it was pasted from command output, not typed.
 
@@ -153,6 +153,44 @@ Tests: 89 in `apps/cli`, 61 in `packages/database`, 164 in `packages/runtime`, 1
 Later, on 2026-12-27: the first field test of this with `agy --hub` failed. Antigravity had been started in one project and was working in another, and the server answered for the first one. The server now asks Antigravity for its project with every call, wherever it was started. 1 more test in `apps/mcp` (139 passed, 4 skipped); `packages/e2e-tests` unchanged (119 passed, 13 skipped). One other test of `apps/mcp` failed once while three suites ran side by side and passed in ten later runs; the reason was not found.
 
 Second try of the same field test: OpenCode was closed midway, and Antigravity, told only to continue the unfinished work, finished it from its plan and files, kept them, and closed it. The next test, a changed decision, showed that the old decision stayed in force: the shared context names objects by the first eight characters of their id, the agent replaced the decision by that, and the server accepted only the full id and said nothing. The start of an id now does in `context_report_decision`, `context_get` and `context_resolve`, and a decision that is to replace an unknown one is refused. 1 more test in `apps/mcp` (140 passed, 4 skipped). On GitHub, one of the four runs of this change failed: two decisions written in the same millisecond were listed in either order. Objects are now ordered by the time and then by when they were stored; 1 more test in `packages/database` (62 passed).
+
+### 2026-12-27, the field test in a real project, and what it asked for
+
+Antigravity 2.0.11 (`agy --hub`) and OpenCode 1.19.5 worked in the shop application through their own interfaces, with prompts that did not mention this project. After the two rounds above:
+
+| Test | Result |
+|---|---|
+| Both change the same file at the same moment | Passed: one was refused, waited, and built on the other's version |
+| Antigravity is closed midway in its own worktree; OpenCode with Gemini 4 Carbon is told only to continue | Passed: it found the files, copied them, finished code, tests and pages |
+| The same with a weak model, Nemotron 3.5 Lightning | **Failed**: it was told of the work and where its files are, and wrote a second version. Its first edit was in the file that was left half-finished |
+| VS Code window, Copilot agent | Passed: an edit was refused while another agent held the file, and went through afterwards |
+| Large: cash drawer and customer wallet at the same time, changed rules, a month closing left midway | Passed at the first try: 11,753 new lines in 42 files, 150 of 168 changes held, never two holders, no line of one agent lost by the other |
+
+The large test showed three gaps, and this change closes them:
+
+- **A hint is not enough.** The first change of a file that an absent agent left half-finished is refused once, with what is needed to go on (`stopAtUnfinished` in `packages/runtime/src/unfinished-text.ts`). It holds for the hooks of all four clients and for `context_lease`.
+- **Nobody looked at the seams.** Both parts were right, but the day report left out the wallet. The last of two agents that changed the same files at the same time is told to test the whole (`packages/runtime/src/seams.ts`), at the end of its turn in Claude Code, VS Code and Antigravity, with its handoff otherwise.
+- **Antigravity did not hold files it created.** All 18 gaps were such files. `install-hooks --antigravity` checks and holds every file it writes, whatever its model does (`apps/cli/src/hooks/antigravity.ts`). Its session now belongs to the program and not to our server, which knows a project only after the first tool call there.
+
+Checked with real models in a throwaway shop of two files, with a scripted second agent and a temporary `CONTEXT_HOME`:
+
+| Case | Without | With |
+|---|---|---|
+| Antigravity (agy 1.6.4, Gemini) is asked for something an absent agent has half finished in its worktree | It was told so, and wrote its own version with other names | Refused once; it read and copied the file, and completed it as planned |
+| The same with an unrelated task in that file | - | Refused once, then the same edit went through |
+| Another agent adds a wallet to the same file meanwhile, and the day report does not show it | - | Antigravity, and Claude Code 2.1.317 with Haiku, had finished with all tests passing. Each was sent back once, added the wallet to the report, and tested a case through both parts |
+
+The answer that makes VS Code go on was read in the type definitions of its agent program (`AgentStopHookOutput`), not tried in its window. The Antigravity app and IDE read the same file as the command line; only the command line was tried.
+
+Three reviews found twelve faults, all corrected with tests, among them: three unrelated absent agents hid the one that mattered; a file was refused twice, or although somebody had finished it; closing our server freed the files of a running Antigravity; a second project in its window was not covered; and the check of the seams came when two agents had only worked one after the other, came again after a mere search, and came to the first agent when the last one had done it.
+
+One more weakness showed while many tests ran at the same time: when git took more than three seconds, a folder counted as another project, and an edit went unchecked. Git now has ten.
+
+Another showed on GitHub: Windows soon gives the number of a closed program to a new one, so a closed Antigravity could look as if it still ran, in about four of a hundred cases on a computer with 400 programs. When somebody asks what is unfinished, a program that started after the last sign of life no longer counts as that Antigravity (`endReplaced` in `packages/runtime/src/agent-session.ts`).
+
+An edit in the shop application takes 0.4 to 0.5 seconds with the hook of Antigravity, a message 2.3 seconds, of which one goes into finding the program on Windows. The other hooks take as long as before.
+
+Tests: 93 in `apps/cli`, 64 in `packages/database`, 194 in `packages/runtime`, 140 passed and 4 skipped in `apps/mcp`, 139 passed and 13 skipped in `packages/e2e-tests`, every other count unchanged, so 839 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. `packages/e2e-tests` was run after the others, in three parts side by side and its speed benchmarks alone. Windows only, normal `TEMP`.
 
 ### 2026-12-22, with the edit hook
 

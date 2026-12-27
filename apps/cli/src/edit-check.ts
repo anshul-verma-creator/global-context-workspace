@@ -6,9 +6,11 @@ import {
   identityFromSession,
   isUserFolder,
   leaseBlockers,
+  noteWait,
   openExistingRepoStore,
   resolveRepoIdentity,
   resolveResource,
+  stopAtUnfinished,
 } from '@context-workspace/runtime';
 import type { DetectedConflict, RepoStore } from '@context-workspace/runtime';
 import { LEASE_DEFAULT_TTL_MS } from '@context-workspace/database';
@@ -16,18 +18,17 @@ import { mySessions } from './client-sessions.js';
 import type { ClientProcess } from './client-sessions.js';
 
 export interface EditCheck {
-  /** Absolute path of the file about to change. */
-  file: string;
+  /** Absolute paths of the files about to change. One patch may change several. */
+  files: string[];
   /** Where the client was started; its MCP server uses the same folder. */
   projectDir: string;
   me: ClientProcess;
   env: NodeJS.ProcessEnv;
   now: number;
-  /** False only asks. */
-  hold?: boolean;
 }
 
 export type EditVerdict = { kind: 'pass' } | { kind: 'deny' | 'ask'; reason: string };
+export type Refusal = Exclude<EditVerdict, { kind: 'pass' }>;
 
 const PASS: EditVerdict = { kind: 'pass' };
 
@@ -60,19 +61,21 @@ function verdictOf(conflicts: DetectedConflict[]): EditVerdict {
   return PASS;
 }
 
-/** Checks one file and, when nothing is in the way and `hold` is not false, holds it for this client's session. */
-export function checkInStore(store: RepoStore, resource: string, me: ClientProcess, now: number, hold = true): EditVerdict {
-  const { repo, runtime } = store;
-  const mine = mySessions(store, me);
-  const isMine = (claim: { sessionId: string }): boolean => mine.some((s) => s.id === claim.sessionId);
-  const engine = conflictEngine(runtime);
-  const evaluate = (): EditVerdict =>
-    verdictOf(engine.evaluate(repo.repositoryId, mine[0]?.id ?? '', [resource], now).filter((c) => !isMine(c.claim)));
+/** Whether another agent is in the way of this change. */
+function conflictsIn({ repo, runtime }: RepoStore, resource: string, mine: string[], now: number): EditVerdict {
+  const conflicts = conflictEngine(runtime).evaluate(repo.repositoryId, mine[0] ?? '', [resource], now);
+  return verdictOf(conflicts.filter(({ claim }) => !mine.includes(claim.sessionId)));
+}
 
-  const verdict = evaluate();
-  const session = mine[0];
+/** Holds one file for this client's session, unless another agent is in the way. */
+export function holdInStore(store: RepoStore, resource: string, me: ClientProcess, now: number): EditVerdict {
+  const { repo, runtime } = store;
+  const sessions = mySessions(store, me);
+  const mine = sessions.map((session) => session.id);
+  const verdict = conflictsIn(store, resource, mine, now);
+  const session = sessions[0];
   // Without a running MCP server there is no session to hold the file for, or to free it at the end.
-  if (verdict.kind !== 'pass' || session === undefined || !hold) return verdict;
+  if (verdict.kind !== 'pass' || session === undefined) return verdict;
 
   const identity = identityFromSession(session, repo.branch);
   const attempt = runtime.leases.acquire(
@@ -88,10 +91,10 @@ export function checkInStore(store: RepoStore, resource: string, me: ClientProce
       now,
       source: 'hook',
     },
-    (others) => leaseBlockers(resource, others.filter((lease) => !isMine(lease)), false),
+    (others) => leaseBlockers(resource, others.filter((lease) => !mine.includes(lease.sessionId)), false),
   );
   // Another agent took the file since the check above.
-  if (!attempt.granted) return evaluate();
+  if (!attempt.granted) return conflictsIn(store, resource, mine, now);
 
   runtime.rawSessions.noteActivity(session.id, now);
   if (!attempt.renewed) {
@@ -106,19 +109,50 @@ export function checkInStore(store: RepoStore, resource: string, me: ClientProce
   return PASS;
 }
 
-/** May this client change this file now? When nothing is in the way, its session holds the file from here on, unless told not to. */
-export function checkEdit(input: EditCheck): EditVerdict {
-  const { file, projectDir, me, env, now } = input;
-  // The checkout the file is in, so that a file in a worktree has the same name as in the main checkout.
-  const repo = resolveRepoIdentity(gitCheckoutOf(file) ?? projectDir, env);
-  const resource = resolveResource(file, repo.rootPath);
-  if (isOutsideRepository(resource)) return PASS;
+/** Once for each unfinished work: the file is a part of it, and this agent has not held it yet. */
+function unfinishedIn(store: RepoStore, resource: string, me: ClientProcess, now: number): EditVerdict {
+  const { repo, runtime } = store;
+  const mine = mySessions(store, me).map((session) => session.id);
+  const isHeld = runtime.leases.listActive(repo.repositoryId, now).some((lease) => lease.resource === resource && mine.includes(lease.sessionId));
+  if (isHeld) return PASS;
+  const reason = stopAtUnfinished(runtime, { repositoryId: repo.repositoryId, mine, nativeSessionId: me.nativeSessionId, folder: repo.rootPath, now }, resource);
+  return reason === undefined ? PASS : { kind: 'deny', reason };
+}
 
-  const store = openExistingRepoStore(repo, env);
-  if (store === undefined) return PASS;
+/** A refusal before a question to the developer. */
+function worst(verdicts: EditVerdict[]): Refusal | undefined {
+  const refused = verdicts.filter((verdict): verdict is Refusal => verdict.kind !== 'pass');
+  return refused.find((verdict) => verdict.kind === 'deny') ?? refused[0];
+}
+
+/**
+ * May this client change these files now? When nothing is in the way, its session holds them from here on. They are
+ * refused as a whole, and then none of them is held.
+ */
+export function checkEdits({ files, projectDir, me, env, now }: EditCheck): Refusal | undefined {
+  const stores = new Map<string, RepoStore | undefined>();
   try {
-    return checkInStore(store, resource, me, now, input.hold);
+    const parts = files.flatMap((file) => {
+      // The checkout the file is in, so that a file in a worktree has the same name as in the main checkout.
+      const checkout = gitCheckoutOf(file) ?? projectDir;
+      const store = stores.has(checkout) ? stores.get(checkout) : openExistingRepoStore(resolveRepoIdentity(checkout, env), env);
+      stores.set(checkout, store);
+      if (store === undefined) return [];
+      const resource = resolveResource(file, store.repo.rootPath);
+      return isOutsideRepository(resource) ? [] : [{ store, resource }];
+    });
+    const inTheWay = worst(parts.map(({ store, resource }) => conflictsIn(store, resource, mySessions(store, me).map((session) => session.id), now)));
+    if (inTheWay !== undefined) {
+      for (const { store } of parts.slice(0, 1)) for (const { id } of mySessions(store, me)) noteWait(store.runtime, id, now);
+      return inTheWay;
+    }
+    // One after the other: what is not said now is said with the next try.
+    for (const { store, resource } of parts) {
+      const verdict = unfinishedIn(store, resource, me, now);
+      if (verdict.kind !== 'pass') return verdict;
+    }
+    return worst(parts.map(({ store, resource }) => holdInStore(store, resource, me, now)));
   } finally {
-    store.runtime.db.close();
+    for (const store of stores.values()) store?.runtime.db.close();
   }
 }

@@ -7,6 +7,8 @@ const SESSION_IDLE_MS = 10 * 60_000;
 const SESSION_TURN_MS = 30 * 60_000;
 /** After a sign of life a session counts as working for this long: an agent reads and thinks between two calls. */
 const SESSION_WORKING_MS = 3 * 60_000;
+/** After a longer silence a sign of life begins a new piece of work. */
+const SAME_WORK_MS = 3_600_000;
 
 /**
  * Session record — one execution inside a capsule.
@@ -40,6 +42,8 @@ export interface LocalSession {
   workClosedAt?: number;
   /** It has heard of every agent that stopped until then. */
   stopsToldAt?: number;
+  /** When its present piece of work began, if not at its start: with a new task, or after a long silence. */
+  workSince?: number;
 }
 
 interface SessionRow {
@@ -61,6 +65,7 @@ interface SessionRow {
   last_seen_at: number | null;
   work_closed_at: number | null;
   stops_told_at: number | null;
+  work_since: number | null;
 }
 
 function rowToSession(row: SessionRow): LocalSession {
@@ -83,6 +88,7 @@ function rowToSession(row: SessionRow): LocalSession {
     ...(row.last_seen_at !== null ? { lastSeenAt: row.last_seen_at } : {}),
     ...(row.work_closed_at !== null ? { workClosedAt: row.work_closed_at } : {}),
     ...(row.stops_told_at !== null ? { stopsToldAt: row.stops_told_at } : {}),
+    ...(row.work_since !== null ? { workSince: row.work_since } : {}),
   };
 }
 
@@ -204,10 +210,14 @@ export class SessionsStore {
 
   /** A killed server ends no session, so whoever looks next does, as with its leases. */
   endKilled(repositoryId: string, now: number): void {
-    const end = this.db.prepare("UPDATE sessions SET status = 'ended', ended_at = ? WHERE id = ? AND status != 'ended'");
     for (const { id, serverProcess } of this.listOpen(repositoryId)) {
-      if (serverProcess !== undefined && this.hasEnded(serverProcess)) end.run(now, id);
+      if (serverProcess !== undefined && this.hasEnded(serverProcess)) this.end(id, now);
     }
+  }
+
+  /** Somebody else noticed that it is over. Its last sign of life stays as it was. */
+  end(id: string, now: number): void {
+    this.db.prepare("UPDATE sessions SET status = 'ended', ended_at = ? WHERE id = ? AND status != 'ended'").run(now, id);
   }
 
   listByCapsule(capsuleId: string, status?: LocalSession['status']): LocalSession[] {
@@ -254,20 +264,36 @@ export class SessionsStore {
 
   /** A sign of life, such as a tool call. It never shortens the time a turn was given. */
   noteActivity(id: string, now: number): void {
+    this.noteSilence(id, now);
     this.db
       .prepare("UPDATE sessions SET status = 'active', active_until = MAX(COALESCE(active_until, 0), ?), last_seen_at = ? WHERE id = ? AND status != 'ended'")
       .run(now + SESSION_IDLE_MS, now, id);
   }
 
+  private noteSilence(id: string, now: number): void {
+    this.db
+      .prepare('UPDATE sessions SET work_since = ? WHERE id = ? AND COALESCE(last_seen_at, started_at) < ?')
+      .run(now, id, now - SAME_WORK_MS);
+  }
+
   noteTurn(id: string, turn: 'started' | 'ended', now: number): void {
+    this.noteSilence(id, now);
     this.db
       .prepare("UPDATE sessions SET status = ?, active_until = ?, last_seen_at = ? WHERE id = ? AND status != 'ended'")
       .run(turn === 'started' ? 'active' : 'idle', now + (turn === 'started' ? SESSION_TURN_MS : SESSION_IDLE_MS), now, id);
   }
 
-  /** The same task again is no news, so its time stays. A new one opens the work again. */
+  /** The same task again is no news, so its time stays. A new one opens the work again. Until the first, nothing was to do. */
   setTask(id: string, task: string, now: number): void {
-    this.db.prepare('UPDATE sessions SET task = ?, task_at = ?, work_closed_at = NULL WHERE id = ? AND task IS NOT ?').run(task, now, id, task);
+    const { changes } = this.db
+      .prepare('UPDATE sessions SET work_since = CASE WHEN task IS NULL THEN ? ELSE work_since END, task = ?, task_at = ? WHERE id = ? AND task IS NOT ?')
+      .run(now, task, now, id, task);
+    if (changes > 0) this.reopenWork(id, now);
+  }
+
+  /** What follows is another piece of work than what it did before. */
+  beginWork(id: string, now: number): void {
+    this.db.prepare('UPDATE sessions SET work_since = ? WHERE id = ?').run(now, id);
   }
 
   /** One server may work in several checkouts of the repository, one after the other. */
@@ -280,8 +306,29 @@ export class SessionsStore {
     this.db.prepare('UPDATE sessions SET work_closed_at = ? WHERE id = ?').run(now, id);
   }
 
-  reopenWork(id: string): void {
-    this.db.prepare('UPDATE sessions SET work_closed_at = NULL WHERE id = ?').run(id);
+  reopenWork(id: string, now: number): void {
+    this.db.prepare('UPDATE sessions SET work_closed_at = NULL, work_since = ? WHERE id = ? AND work_closed_at IS NOT NULL').run(now, id);
+  }
+
+  /** When this was noted for the session, such as something it was told that it must hear only once. */
+  markedAt(id: string, name: string): number | undefined {
+    return this.db.prepare<[string, string], { at: number }>('SELECT at FROM session_marks WHERE session_id = ? AND name = ?').get(id, name)?.at;
+  }
+
+  mark(id: string, name: string, now: number): void {
+    this.db.prepare('INSERT OR REPLACE INTO session_marks (session_id, name, at) VALUES (?, ?, ?)').run(id, name, now);
+  }
+
+  /** Whether anything that starts like this was noted since then. */
+  isMarkedSince(id: string, start: string, since: number): boolean {
+    return this.db.prepare('SELECT 1 FROM session_marks WHERE session_id = ? AND substr(name, 1, ?) = ? AND at >= ? LIMIT 1').get(id, start.length, start, since) !== undefined;
+  }
+
+  /** Forgets it, and returns when it was noted. */
+  unmark(id: string, name: string): number | undefined {
+    return this.db
+      .prepare<[string, string], { at: number }>('DELETE FROM session_marks WHERE session_id = ? AND name = ? RETURNING at')
+      .get(id, name)?.at;
   }
 
   noteStopsTold(id: string, now: number): void {

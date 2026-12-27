@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,6 +7,9 @@ import type { AgentIdentity, RepoStore } from '@context-workspace/runtime';
 import { estimateTokens } from '@context-workspace/steno';
 import { SUMMARY_TOKENS, sessionSummary } from '../src/session-summary.js';
 import type { ClientProcess } from '../src/client-sessions.js';
+
+/** No process ever has this number. That of one that has just ended is soon given to another. */
+const NOBODY = 2_000_000_000;
 
 const HOUR = 3_600_000;
 
@@ -198,11 +200,8 @@ describe('sessionSummary, what it shows', () => {
 });
 
 describe('sessionSummary, unfinished work', () => {
-  /** A process that has ended, so the agent is gone. */
-  const gone = (): number => spawnSync(process.execPath, ['-e', '0']).pid;
-
   it('comes with the plan, once, long after two hours, and is told to a client without a session', async () => {
-    const alice = agent('alice', { hostPid: gone() });
+    const alice = agent('alice', { hostPid: NOBODY });
     store?.runtime.rawSessions.setTask(alice.identity.sessionId, 'Build the supplier returns', Date.now());
     alice.write('intent.declared', { kind: 'intent.declared', description: 'engine first, then the dialog', resources: ['src/engine.ts'] });
     for (const text of [await summary(), await summary(Date.now() + 20 * HOUR)]) {
@@ -215,7 +214,7 @@ describe('sessionSummary, unfinished work', () => {
   });
 
   it('is not a plan that others have taken up: that is not shown at all', async () => {
-    const alice = agent('alice', { hostPid: gone() });
+    const alice = agent('alice', { hostPid: NOBODY });
     alice.write('intent.declared', { kind: 'intent.declared', description: 'engine first, then the dialog', resources: ['src/engine.ts'] });
     expect(await summary()).toContain('engine first');
     hold(agent('bob', { hostPid: process.pid }), 'src/engine.ts', Date.now() + 1000);
@@ -223,7 +222,7 @@ describe('sessionSummary, unfinished work', () => {
   });
 
   it('is not told to the conversation that left it, when that is resumed', async () => {
-    const alice = agent('alice', { hostPid: gone(), nativeSessionId: 'chat-1' });
+    const alice = agent('alice', { hostPid: NOBODY, nativeSessionId: 'chat-1' });
     alice.write('intent.declared', { kind: 'intent.declared', description: 'engine first', resources: ['src/engine.ts'] });
     expect(await summary(Date.now(), { nativeSessionId: 'chat-1' })).not.toContain('Unfinished');
     expect(await summary(Date.now(), { nativeSessionId: 'chat-2' })).toContain('Unfinished');
@@ -232,7 +231,7 @@ describe('sessionSummary, unfinished work', () => {
   it('stays within the budget next to everything else, and keeps the way to close the first one', async () => {
     const now = Date.now();
     const long = 'x'.repeat(1500);
-    const pid = gone();
+    const pid = NOBODY;
     const stopped = Array.from({ length: 5 }, (_, i) => agent(`stopped-${String(i)}-${long.slice(0, 60)}`, { hostPid: pid, nativeSessionId: String(i) }));
     for (const one of stopped) {
       store?.runtime.rawSessions.setTask(one.identity.sessionId, `task ${long.slice(0, 195)}`, now);

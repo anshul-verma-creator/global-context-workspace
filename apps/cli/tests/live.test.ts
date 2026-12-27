@@ -209,7 +209,7 @@ describe('ProjectWatcher', () => {
     agent(store, 'alice', process.pid);
     const real = fs.realpathSync.native(path.join(tmp, 'shop'));
     expect(watcher.look(Date.now())[0]).toMatchObject({ name: 'shop', path: real });
-    store.runtime.repositories.update(store.repo.repositoryId, { remoteUrl: 'github.com/acme/web-shop' });
+    store.runtime.db.db.prepare('UPDATE repositories SET remote_url = ? WHERE id = ?').run('github.com/acme/web-shop', store.repo.repositoryId);
     expect(names()).toEqual(['web-shop']);
     store.runtime.db.close();
   });

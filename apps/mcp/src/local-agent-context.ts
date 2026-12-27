@@ -38,8 +38,6 @@ export function openLocalAgentContext(input: {
     process.stderr.write(`[MCP] ignoring unused legacy store ${legacyStore}; shared context now lives in ${dbPath}\n`);
   }
 
-  runtime.start();
-
   try {
     const { identity, session, capsuleId } = openAgentSession(
       { repo, dbPath, runtime },
@@ -58,7 +56,7 @@ export function openLocalAgentContext(input: {
       closed = true;
       // Its chats go on without this server, and their hooks use the session.
       if (isOfProgram(session) && isRunning(process.ppid)) {
-        runtime.stop();
+        runtime.close();
         return;
       }
       try {
@@ -78,13 +76,13 @@ export function openLocalAgentContext(input: {
         // Leases that could not be released end once this process has; the runtime must still stop.
         process.stderr.write(`[MCP] shutdown did not complete cleanly: ${String(err)}\n`);
       } finally {
-        runtime.stop();
+        runtime.close();
       }
     };
 
     return { repo, identity, runtime, capsuleId, writer, conflicts, notices, leaseWatch, close };
   } catch (err) {
-    runtime.stop();
+    runtime.close();
     throw err;
   }
 }

@@ -397,17 +397,3 @@ export function runMigrations(db: Database.Database): void {
     log.info(`Applied ${appliedCount} migration(s)`);
   }
 }
-
-/**
- * Get the current schema version.
- */
-export function getSchemaVersion(db: Database.Database): number {
-  try {
-    const stmt = db.prepare<[], { version: number }>(
-      'SELECT COALESCE(MAX(version), 0) as version FROM schema_migrations',
-    );
-    return stmt.get()?.version ?? 0;
-  } catch {
-    return 0;
-  }
-}

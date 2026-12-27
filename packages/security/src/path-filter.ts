@@ -3,9 +3,7 @@ import { DEFAULT_FILTER_CONFIG, type FilterConfig } from './filter-config.js';
 
 /**
  * File path filtering.
- * Determines if a file path should be excluded from cloud synchronization.
- *
- * Per spec §18 (Architecture): .env excluded, private keys excluded.
+ * Determines if a file path should be kept out of the store.
  */
 export interface PathFilterResult {
   excluded: boolean;
@@ -13,7 +11,7 @@ export interface PathFilterResult {
 }
 
 /**
- * Check if a file path should be excluded from cloud sync.
+ * Check if a file path should be kept out of the store.
  */
 export function isPathExcluded(
   filePath: string,

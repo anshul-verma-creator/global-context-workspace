@@ -1,18 +1,17 @@
 /**
- * Filter configuration — what paths and patterns are excluded from cloud sync.
- * Per spec §18 (Architecture): defaults + workspace-configurable.
+ * Which paths are never stored, and which patterns are taken out of a text before it is.
  */
 
 export interface FilterConfig {
   /**
-   * File path patterns excluded from cloud synchronization.
-   * These files are never uploaded even if an event references them.
+   * File path patterns that are never stored.
+   * Not even when an event names them.
    */
   excludedPathPatterns: RegExp[];
 
   /**
    * Secret patterns to detect and redact in content.
-   * Applied before any event payload is transmitted to cloud.
+   * Applied before any event payload is stored.
    */
   secretPatterns: SecretPattern[];
 
@@ -32,7 +31,7 @@ export interface SecretPattern {
 }
 
 /**
- * Default filter configuration per spec §18:
+ * Default filter configuration:
  * .env excluded, private keys excluded, known secrets blocked/redacted.
  */
 export const DEFAULT_FILTER_CONFIG: FilterConfig = {
@@ -140,23 +139,3 @@ export const DEFAULT_FILTER_CONFIG: FilterConfig = {
     },
   ],
 };
-
-/**
- * Merge user workspace config with defaults.
- */
-export function mergeFilterConfig(
-  defaults: FilterConfig,
-  overrides: Partial<FilterConfig>,
-): FilterConfig {
-  return {
-    excludedPathPatterns: [
-      ...defaults.excludedPathPatterns,
-      ...(overrides.excludedPathPatterns ?? []),
-    ],
-    secretPatterns: [
-      ...defaults.secretPatterns,
-      ...(overrides.secretPatterns ?? []),
-    ],
-    blockExcludedPaths: overrides.blockExcludedPaths ?? defaults.blockExcludedPaths,
-  };
-}

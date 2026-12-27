@@ -100,49 +100,4 @@ export class CapsulesStore {
     const row = stmt.get(repositoryId, name);
     return row !== undefined ? rowToCapsule(row) : undefined;
   }
-
-  listByRepository(
-    repositoryId: string,
-    status?: LocalCapsule['status'],
-  ): LocalCapsule[] {
-    if (status !== undefined) {
-      const stmt = this.db.prepare<[string, string], CapsuleRow>(
-        'SELECT * FROM capsules WHERE repository_id = ? AND status = ? ORDER BY updated_at DESC',
-      );
-      return stmt.all(repositoryId, status).map(rowToCapsule);
-    }
-    const stmt = this.db.prepare<[string], CapsuleRow>(
-      'SELECT * FROM capsules WHERE repository_id = ? ORDER BY updated_at DESC',
-    );
-    return stmt.all(repositoryId).map(rowToCapsule);
-  }
-
-  updateStatus(id: string, status: LocalCapsule['status']): LocalCapsule {
-    const now = nowMs();
-    const archivedAt = status === 'archived' ? now : null;
-
-    const stmt = this.db.prepare(`
-      UPDATE capsules
-      SET status = ?, updated_at = ?, archived_at = COALESCE(?, archived_at)
-      WHERE id = ?
-    `);
-    const result = stmt.run(status, now, archivedAt, id);
-    if (result.changes === 0) {
-      throw new NotFoundError('Capsule', id);
-    }
-    return this.requireById(id);
-  }
-
-  /** Find or create a capsule for a repository/name pair. */
-  findOrCreate(params: { repositoryId: string; name: string }): {
-    capsule: LocalCapsule;
-    created: boolean;
-  } {
-    const existing = this.findByRepositoryAndName(params.repositoryId, params.name);
-    if (existing !== undefined) {
-      return { capsule: existing, created: false };
-    }
-    const capsule = this.create(params);
-    return { capsule, created: true };
-  }
 }

@@ -10,7 +10,6 @@ import { DEFAULT_SCORING_WEIGHTS } from './retrieval-query.js';
 /**
  * Retrieval scorer — computes relevance scores for context objects.
  *
- * Per spec §14 (Technical Specification):
  * score = scopeMatch + resourceMatch + taskMatch + relationshipStrength +
  *         recency + authority + status + semanticSimilarity
  *

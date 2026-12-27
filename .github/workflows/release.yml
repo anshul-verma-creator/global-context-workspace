@@ -1,0 +1,38 @@
+name: Release
+
+# A tag such as v0.1.0 builds the package, tries it like a user, and publishes it as a release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.16.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: The tag is the version of the package
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./packages/npm/package.json').version")"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm --filter context-workspace bundle
+      - name: Pack
+        # Always the same name, so that the address of the newest one never changes.
+        run: mv "$(npm pack --ignore-scripts --silent | tail -1)" ../../context-workspace.tgz
+        working-directory: packages/npm
+      - run: node packages/npm/smoke.mjs context-workspace.tgz
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v version="${GITHUB_REF_NAME#v}" '/^## /{ours = ($2 == version); next} ours' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" context-workspace.tgz --title "Context Workspace ${GITHUB_REF_NAME#v}" --notes-file notes.md --latest

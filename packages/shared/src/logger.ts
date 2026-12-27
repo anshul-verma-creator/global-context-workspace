@@ -1,6 +1,5 @@
 /**
  * Structured logger interface.
- * All log calls should include correlation IDs per spec §23.
  */
 export interface LogContext {
   workspaceId?: string;
@@ -100,10 +99,6 @@ export function getRootLogger(): Logger {
     _rootLogger = new StructuredLogger({}, level);
   }
   return _rootLogger;
-}
-
-export function setRootLogger(logger: Logger): void {
-  _rootLogger = logger;
 }
 
 export function createLogger(bindings: LogContext): Logger {

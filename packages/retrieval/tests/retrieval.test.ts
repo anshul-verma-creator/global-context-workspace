@@ -7,6 +7,7 @@ import { RetrievalEngine } from '../src/retrieval-engine.js';
 import { ContextObjectScorer } from '../src/scorer.js';
 import { DecisionValidityResolver } from '../src/decision-validity.js';
 import { DEFAULT_SCORING_WEIGHTS } from '../src/retrieval-query.js';
+import type { ValidatedDecision } from '../src/retrieval-query.js';
 import type { ContextObject } from '@context-workspace/protocol';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -127,6 +128,12 @@ describe('ContextObjectScorer', () => {
 
 // ─── Decision validity resolution ────────────────────────────────────────────
 
+function validityOf(resolver: DecisionValidityResolver, decision: ContextObject): ValidatedDecision {
+  const [validated] = resolver.resolveBatch([decision]);
+  if (validated === undefined) throw new Error('no answer');
+  return validated;
+}
+
 describe('Decision validity resolution', () => {
   let db: LocalDb;
   let tmpDir: string;
@@ -155,8 +162,8 @@ describe('Decision validity resolution', () => {
     // B supersedes A
     makeSupersedes(relStore, decB, decA);
 
-    const validityA = resolver.resolve(decA);
-    const validityB = resolver.resolve(decB);
+    const validityA = validityOf(resolver, decA);
+    const validityB = validityOf(resolver, decB);
 
     expect(validityA.validity).toBe('SUPERSEDED');
     expect(validityA.supersededBy).toBe(decB.id);
@@ -203,8 +210,8 @@ describe('Decision validity resolution', () => {
     const decRepo1B = makeDecision(objStore, 'Use TypeScript strict mode + no-any');
     makeSupersedes(relStore, decRepo1B, decRepo1, 'repo_1');
 
-    const validityRepo1 = resolver.resolve(decRepo1);
-    const validityRepo2 = resolver.resolve(decRepo2);
+    const validityRepo1 = validityOf(resolver, decRepo1);
+    const validityRepo2 = validityOf(resolver, decRepo2);
 
     // repo_1's original decision is superseded
     expect(validityRepo1.validity).toBe('SUPERSEDED');
@@ -235,9 +242,9 @@ describe('Decision validity resolution', () => {
     // Only the capsule_1 decision is superseded
     makeSupersedes(relStore, decCapsule1B, decCapsule1);
 
-    const v1 = resolver.resolve(decCapsule1);
-    const v2 = resolver.resolve(decCapsule2);
-    const v1b = resolver.resolve(decCapsule1B);
+    const v1 = validityOf(resolver, decCapsule1);
+    const v2 = validityOf(resolver, decCapsule2);
+    const v1b = validityOf(resolver, decCapsule1B);
 
     expect(v1.validity).toBe('SUPERSEDED');
     expect(v2.validity).toBe('ACTIVE');
@@ -249,14 +256,14 @@ describe('Decision validity resolution', () => {
     const decB = makeDecision(objStore, 'Use GraphQL instead');
 
     // Initially — no supersession relation exists yet
-    const beforeRelation = resolver.resolve(decA);
+    const beforeRelation = validityOf(resolver, decA);
     expect(beforeRelation.validity).toBe('ACTIVE'); // Still ACTIVE before the relation
 
     // Now add the supersession relation (simulating a delayed event arrival)
     makeSupersedes(relStore, decB, decA);
 
     // Re-resolve — now A must be SUPERSEDED
-    const afterRelation = resolver.resolve(decA);
+    const afterRelation = validityOf(resolver, decA);
     expect(afterRelation.validity).toBe('SUPERSEDED');
     expect(afterRelation.supersededBy).toBe(decB.id);
   });
@@ -270,7 +277,7 @@ describe('Decision validity resolution', () => {
     });
 
     // No relations at all, status is 'candidate' (not active/confirmed/rejected)
-    const validity = resolver.resolve(decUnknown);
+    const validity = validityOf(resolver, decUnknown);
     expect(validity.validity).toBe('UNKNOWN');
   });
 
@@ -292,7 +299,7 @@ describe('Decision validity resolution', () => {
     makeSupersedes(relStore, decB, decA);
 
     // Single resolve
-    const resA = resolver.resolve(decA);
+    const resA = validityOf(resolver, decA);
     expect(resA.validity).toBe('SUPERSEDED');
     expect(resA.supersededBy).toBe(decB.id);
 
@@ -310,7 +317,7 @@ describe('Decision validity resolution', () => {
       validUntil: Date.now() - 1000,
       content: { kind: 'decision', description: 'Expired decision without superseder', requiresConfirmation: false },
     });
-    const resExpired = resolver.resolve(decExpiredOnly);
+    const resExpired = validityOf(resolver, decExpiredOnly);
     expect(resExpired.validity).toBe('EXPIRED');
   });
 });
@@ -533,12 +540,6 @@ describe('RetrievalEngine', () => {
       const result = await engine.retrieve({ ...baseQuery, now: NOW, task: 'payment retry' });
       expect(result.categories?.supersededDecisions.map((d) => d.object.id)).toEqual([old.id]);
     });
-  });
-
-  it('records telemetry with stage counts', async () => {
-    const result = await engine.retrieve(baseQuery);
-    expect(result.telemetry.latencyMs).toBeGreaterThanOrEqual(0);
-    expect(result.telemetry.query.repositoryId).toBe('repo_1');
   });
 });
 

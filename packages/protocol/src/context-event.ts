@@ -1,8 +1,7 @@
 import type { EventType, EventVisibility, EventSource } from './event-types.js';
-import type { LargeContentRef } from './large-content.js';
 
 /**
- * The canonical event type per spec §3 (Technical Spec) and §6 (Architecture).
+ * Something that an agent did or wrote down.
  *
  * IMMUTABLE after creation. Never modify a persisted event.
  */
@@ -46,7 +45,7 @@ export interface ContextEvent {
   /** Event classification */
   type: EventType;
 
-  /** Controls cloud transmission scope */
+  /** Who may see it */
   visibility: EventVisibility;
 
   /** Origin of the event */
@@ -54,7 +53,7 @@ export interface ContextEvent {
 
   /**
    * Event-specific payload.
-   * Small payloads embed directly. Large content uses LargeContentRef.
+   * Small payloads embed directly.
    */
   payload: EventPayload;
 }
@@ -117,14 +116,12 @@ export interface AgentPromptPayload {
   kind: 'agent.prompt';
   /** Short preview — full content stored in raw chunk */
   preview?: string;
-  rawRef?: LargeContentRef;
   turnIndex: number;
 }
 
 export interface AgentResponsePayload {
   kind: 'agent.response';
   preview?: string;
-  rawRef?: LargeContentRef;
   turnIndex: number;
   model?: string;
 }
@@ -134,7 +131,6 @@ export interface AgentToolPayload {
   toolName: string;
   status: 'started' | 'completed' | 'failed';
   errorMessage?: string;
-  rawRef?: LargeContentRef;
 }
 
 export interface FilePayload {
@@ -143,7 +139,6 @@ export interface FilePayload {
   operation: 'read' | 'created' | 'modified' | 'deleted';
   /** For small diffs, embed. For large, use rawRef. */
   diffPreview?: string;
-  rawRef?: LargeContentRef;
 }
 
 export interface CommandPayload {
@@ -152,7 +147,6 @@ export interface CommandPayload {
   status: 'started' | 'completed' | 'failed';
   exitCode?: number;
   preview?: string;
-  rawRef?: LargeContentRef;
 }
 
 export interface TestPayload {

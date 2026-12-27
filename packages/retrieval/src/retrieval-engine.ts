@@ -12,8 +12,6 @@ import type {
 } from './retrieval-query.js';
 import { DEFAULT_SCORING_WEIGHTS } from './retrieval-query.js';
 import { ContextObjectScorer } from './scorer.js';
-import type { RetrievalTelemetry } from './telemetry.js';
-import { RetrievalTelemetryCollector } from './telemetry.js';
 import { DecisionValidityResolver } from './decision-validity.js';
 import { CategoryAssembler, annotateCategoryStage } from './category-assembler.js';
 
@@ -22,15 +20,14 @@ const log = createLogger({ component: 'retrieval-engine' });
 /**
  * Layered retrieval engine.
  *
- * Pipeline (per updated spec):
+ * Pipeline:
  * 1. scope/filter       — SQLite B-tree index scan by repository/capsule/type/status
  * 2. exact resource     — highest-priority candidates matching query.resources exactly
  * 3. graph traversal    — 1-hop expansion via 'related_to' and 'depends_on' relations
  * 4. BM25/FTS           — SQLite FTS5 search for task-query keyword matches
- * 5. vector (noop)      — placeholder for cloud pgvector; no-op in local runtime
- * 6. category assembly  — organise into 10 required context categories;
+ * 5. category assembly  — organise into 10 required context categories;
  *                         resolve decision validity via supersession chain (not recency)
- * 7. rerank             — boost exact resource matches to top
+ * 6. rerank             — boost exact resource matches to top
  *
  * Decision validity is resolved from the relation graph before presenting
  * any decision as current. Recency alone is never used to determine currency.
@@ -38,7 +35,6 @@ const log = createLogger({ component: 'retrieval-engine' });
 
 export interface RetrievalResult {
   candidates: ScoredCandidate[];
-  telemetry: RetrievalTelemetry;
   /** Populated when query.includeCategories !== false */
   categories?: CategoryResult;
 }
@@ -72,7 +68,6 @@ export class RetrievalEngine {
    * Execute layered retrieval for a query.
    */
   async retrieve(query: RetrievalQuery): Promise<RetrievalResult> {
-    const telemetry = new RetrievalTelemetryCollector(query);
     const startTime = Date.now();
     const now = query.now ?? nowMs();
 
@@ -86,8 +81,6 @@ export class RetrievalEngine {
       notRunOutAt: now,
       limit: query.candidateLimit ?? 200,
     });
-
-    telemetry.recordStage('exact', scopeCandidates.length);
 
     // --- Stage 2: Exact resource match ---
     const exactMatches = new Set<string>();
@@ -126,8 +119,6 @@ export class RetrievalEngine {
       }
     }
 
-    telemetry.recordStage('graph', graphAdditions.length);
-
     const graphObjects: ContextObject[] = [];
     for (const id of graphAdditions) {
       const obj = this.objStore.getById(id);
@@ -143,12 +134,7 @@ export class RetrievalEngine {
           ftsResults.push(obj);
         }
       }
-      telemetry.recordStage('bm25', ftsResults.length);
     }
-
-    // --- Stage 5: Vector search (no-op in local runtime) ---
-    // Placeholder — cloud server implements pgvector here.
-    // Interface is unchanged; candidates array extended with vector results.
 
     // --- Combine all candidates ---
     const allCandidates = new Map<string, { object: ContextObject; stages: Set<RetrievalStage> }>();
@@ -230,7 +216,6 @@ export class RetrievalEngine {
     const reranked = this._rerank(scored, query);
 
     const latencyMs = Date.now() - startTime;
-    telemetry.recordCompletion(reranked.length, latencyMs);
 
     log.debug('Retrieval complete', {
       repositoryId: query.repositoryId,
@@ -241,7 +226,6 @@ export class RetrievalEngine {
 
     return {
       candidates: reranked,
-      telemetry: telemetry.build(),
       ...(categories !== undefined ? { categories } : {}),
     };
   }

@@ -83,14 +83,6 @@ export class RepositoriesStore {
     return row !== undefined ? rowToRepository(row) : undefined;
   }
 
-  getByRootPath(rootPath: string): LocalRepository | undefined {
-    const stmt = this.db.prepare<[string], RepositoryRow>(
-      'SELECT * FROM repositories WHERE root_path = ?',
-    );
-    const row = stmt.get(rootPath);
-    return row !== undefined ? rowToRepository(row) : undefined;
-  }
-
   requireById(id: string): LocalRepository {
     const repo = this.getById(id);
     if (repo === undefined) {
@@ -102,21 +94,5 @@ export class RepositoriesStore {
   list(): LocalRepository[] {
     const stmt = this.db.prepare<[], RepositoryRow>('SELECT * FROM repositories ORDER BY created_at');
     return stmt.all().map(rowToRepository);
-  }
-
-  update(id: string, params: Partial<Pick<LocalRepository, 'name' | 'remoteUrl'>>): LocalRepository {
-    const now = nowMs();
-    const stmt = this.db.prepare(`
-      UPDATE repositories
-      SET name = COALESCE(?, name),
-          remote_url = COALESCE(?, remote_url),
-          updated_at = ?
-      WHERE id = ?
-    `);
-    const changes = stmt.run(params.name ?? null, params.remoteUrl ?? null, now, id);
-    if (changes.changes === 0) {
-      throw new NotFoundError('Repository', id);
-    }
-    return this.requireById(id);
   }
 }

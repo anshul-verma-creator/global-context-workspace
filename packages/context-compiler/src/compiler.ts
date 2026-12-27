@@ -4,10 +4,9 @@ import {
   serializeStenoDocument,
   estimateTokens,
   heuristicEstimator,
-  AliasDictionaryManager,
 } from '@context-workspace/steno';
 import type { StenoBlock, StenoDocument } from '@context-workspace/steno';
-import { TokenBudgetExceededError, createLogger } from '@context-workspace/shared';
+import { createLogger } from '@context-workspace/shared';
 import type { TokenEstimator } from '@context-workspace/steno';
 
 const log = createLogger({ component: 'context-compiler' });
@@ -15,7 +14,7 @@ const log = createLogger({ component: 'context-compiler' });
 /**
  * Context compiler.
  *
- * Per spec §14 (Architecture) and §15 (Technical Specification):
+ * What it does, in this order:
  * 1. Hard-required context (cannot be dropped)
  * 2. Priority tiers
  * 3. Score candidates
@@ -34,8 +33,6 @@ export interface CompilerInput {
   candidates: ScoredCandidate[];
   /** Token budget */
   maxTokens: number;
-  /** Alias dictionary scope key */
-  scope: string;
   /** Active conflicts to include */
   conflicts?: ActiveConflict[];
 }
@@ -78,11 +75,10 @@ export class ContextCompiler {
    * exceeds maxTokens only when nothing optional is left (`overBudget`).
    */
   compile(input: CompilerInput): CompiledContext {
-    const dictManager = new AliasDictionaryManager(input.scope);
     const conflicts = input.conflicts ?? [];
     const mustKeep: StenoBlock[] = [];
     const includedIds: string[] = [];
-    const emptyCost = this.estimator.estimate(this._serialize([], dictManager));
+    const emptyCost = this.estimator.estimate(this._serialize([]));
     let running = emptyCost;
 
     // 1. Required context and critical/high conflicts: never dropped
@@ -91,13 +87,13 @@ export class ContextCompiler {
       if (block === null) continue;
       mustKeep.push(block);
       includedIds.push(obj.id);
-      running += this._blockCost(block, dictManager, emptyCost);
+      running += this._blockCost(block, emptyCost);
     }
     for (const conflict of conflicts) {
       if (conflict.severity === 'critical' || conflict.severity === 'high') {
         const block = this._conflictBlock(conflict);
         mustKeep.push(block);
-        running += this._blockCost(block, dictManager, emptyCost);
+        running += this._blockCost(block, emptyCost);
       }
     }
 
@@ -111,7 +107,7 @@ export class ContextCompiler {
       if (includedIds.includes(candidate.object.id)) continue; // already required
       const block = this._objectToBlock(candidate.object);
       if (block === null) continue;
-      const cost = this._blockCost(block, dictManager, emptyCost);
+      const cost = this._blockCost(block, emptyCost);
       if (running + cost <= input.maxTokens) {
         kept.push({ block, id: candidate.object.id });
         includedIds.push(candidate.object.id);
@@ -131,7 +127,7 @@ export class ContextCompiler {
     for (const conflict of conflicts) {
       if (conflict.severity === 'critical' || conflict.severity === 'high') continue;
       const block = this._conflictBlock(conflict);
-      const cost = this._blockCost(block, dictManager, emptyCost);
+      const cost = this._blockCost(block, emptyCost);
       if (running + cost <= input.maxTokens) {
         minor.push(block);
         running += cost;
@@ -146,7 +142,7 @@ export class ContextCompiler {
       if (omitted > 0) {
         blocks.push({ label: 'text', text: `omitted: ${String(omitted)} lower-priority items (use context_search)` });
       }
-      return this._serialize(blocks, dictManager);
+      return this._serialize(blocks);
     };
 
     let serialized = render();
@@ -185,26 +181,6 @@ export class ContextCompiler {
     };
   }
 
-  /**
-   * Compile with strict budget enforcement.
-   * Throws if hard-required context alone exceeds budget.
-   */
-  compileStrict(input: CompilerInput): CompiledContext {
-    const mgr = new AliasDictionaryManager(input.scope);
-    const emptyCost = this.estimator.estimate(this._serialize([], mgr));
-    let requiredTokens = 0;
-    for (const obj of input.required) {
-      const block = this._objectToBlock(obj);
-      if (block !== null) requiredTokens += this._blockCost(block, mgr, emptyCost);
-    }
-
-    if (requiredTokens > input.maxTokens) {
-      throw new TokenBudgetExceededError(input.maxTokens, requiredTokens);
-    }
-
-    return this.compile(input);
-  }
-
   private _conflictBlock(conflict: ActiveConflict): StenoBlock {
     return {
       label: 'conflicts',
@@ -215,14 +191,14 @@ export class ContextCompiler {
     };
   }
 
-  private _serialize(blocks: StenoBlock[], dictManager: AliasDictionaryManager): string {
-    const doc: StenoDocument = { version: 1, dictVersion: dictManager.version, blocks };
-    return serializeStenoDocument(doc, dictManager.getEntries());
+  private _serialize(blocks: StenoBlock[]): string {
+    const doc: StenoDocument = { version: 1, dictVersion: 1, blocks };
+    return serializeStenoDocument(doc);
   }
 
   /** Token cost of one block as serialised, net of the empty document. */
-  private _blockCost(block: StenoBlock, dictManager: AliasDictionaryManager, emptyCost: number): number {
-    return Math.max(0, this.estimator.estimate(this._serialize([block], dictManager)) - emptyCost);
+  private _blockCost(block: StenoBlock, emptyCost: number): number {
+    return Math.max(0, this.estimator.estimate(this._serialize([block])) - emptyCost);
   }
 
   private _objectToBlock(obj: ContextObject): StenoBlock | null {

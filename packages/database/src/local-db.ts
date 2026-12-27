@@ -83,14 +83,6 @@ export class LocalDb {
     }
   }
 
-  /**
-   * Execute a function inside a transaction.
-   * Automatically commits on success and rolls back on error.
-   */
-  transaction<T>(fn: () => T): T {
-    return this.db.transaction(fn)();
-  }
-
   close(): void {
     if (!this._closed) {
       this.db.close();
@@ -98,21 +90,4 @@ export class LocalDb {
       log.info('Local SQLite database closed');
     }
   }
-
-  get isClosed(): boolean {
-    return this._closed;
-  }
-}
-
-/**
- * Open the local database for a specific repository.
- * Creates directories and runs migrations automatically.
- */
-export function openLocalDb(
-  runtimeDataDir: string,
-  repositoryId: string,
-  options?: Partial<LocalDbOptions>,
-): LocalDb {
-  const dbPath = path.join(runtimeDataDir, 'repos', repositoryId, 'local.db');
-  return new LocalDb({ dbPath, ...options });
 }

@@ -34,57 +34,6 @@ export class DecisionValidityResolver {
   }
 
   /**
-   * Resolve validity for a single decision object.
-   * Uses individual DB queries — use resolveBatch() for multiple decisions.
-   */
-  resolve(decision: ContextObject): ValidatedDecision {
-    if (decision.type !== 'DECISION') {
-      return { object: decision, validity: 'UNKNOWN' };
-    }
-
-    // Rule 1: Explicitly rejected
-    if (decision.status === 'rejected') {
-      return { object: decision, validity: 'REJECTED' };
-    }
-
-    // Rule 2: Check for incoming 'supersedes' relations (explicit supersession takes precedence over expiration)
-    // listTo(id, 'supersedes') returns all relations where toId === decision.id
-    const incomingSupersessions = this.relStore.listTo(decision.id, 'supersedes');
-
-    if (incomingSupersessions.length > 0) {
-      const supersederId = incomingSupersessions[0]?.fromId;
-      return {
-        object: decision,
-        validity: 'SUPERSEDED',
-        ...(supersederId !== undefined ? { supersededBy: supersederId } : {}),
-      };
-    }
-
-    // Rule 3: Expired by validity window (for decisions that were NOT superseded)
-    if (decision.validUntil !== undefined && decision.validUntil < nowMs()) {
-      return { object: decision, validity: 'EXPIRED' };
-    }
-
-    // Rule 4: Check for outgoing 'supersedes' relations (this supersedes others)
-    // listFrom(id, 'supersedes') returns all relations where fromId === decision.id
-    const outgoingSupersessions = this.relStore.listFrom(decision.id, 'supersedes');
-
-    if (outgoingSupersessions.length > 0 || decision.status === 'active' || decision.status === 'confirmed') {
-      const result: ValidatedDecision = {
-        object: decision,
-        validity: 'ACTIVE',
-        ...(outgoingSupersessions.length > 0
-          ? { supersedes: outgoingSupersessions.map((r) => r.toId) }
-          : {}),
-      };
-      return result;
-    }
-
-    // Rule 5: Unknown — no relation data, not clearly active
-    return { object: decision, validity: 'UNKNOWN' };
-  }
-
-  /**
    * Resolve validity for a batch of decisions efficiently.
    *
    * Builds a complete supersession map by querying outgoing 'supersedes'

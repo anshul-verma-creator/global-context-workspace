@@ -8,7 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const apps = path.resolve(here, '../../apps');
 const { version, dependencies } = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8'));
 
-for (const made of ['dist', 'web', 'opencode', 'LICENSE']) fs.rmSync(path.join(here, made), { recursive: true, force: true });
+for (const made of ['dist', 'web', 'opencode', 'LICENSE', 'README.md']) fs.rmSync(path.join(here, made), { recursive: true, force: true });
 
 await build({
   // Files are found relative to these, so they keep their places.
@@ -32,3 +32,13 @@ for (const file of ['live.css', 'live.html', 'live.js', 'viewport.js']) {
 fs.mkdirSync(path.join(here, 'opencode'), { recursive: true });
 fs.copyFileSync(path.join(apps, 'cli/opencode/plugin.js'), path.join(here, 'opencode/plugin.js'));
 fs.copyFileSync(path.resolve(here, '../../LICENSE'), path.join(here, 'LICENSE'));
+
+// npm shows the readme on its own page, where the pictures and links of the repository have to be complete.
+const repository = 'anshul-verma-creator/global-context-workspace';
+const readme = fs
+  .readFileSync(path.resolve(here, '../../README.md'), 'utf8')
+  .replace(/src="(docs\/)/g, `src="https://raw.githubusercontent.com/${repository}/main/$1`)
+  // npm does not draw diagrams.
+  .replace(/```mermaid[\s\S]*?```/, `[See how it works in a picture](https://github.com/${repository}#-how-it-works)`)
+  .replace(/(href="|\]\()(docs\/|LICENSE|CONTRIBUTING)/g, `$1https://github.com/${repository}/blob/main/$2`);
+fs.writeFileSync(path.join(here, 'README.md'), readme);

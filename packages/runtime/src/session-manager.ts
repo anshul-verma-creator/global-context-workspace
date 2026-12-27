@@ -43,7 +43,7 @@ export interface SessionOpenParams {
 /**
  * Session manager — creates, discovers, attaches to, and closes sessions.
  *
- * Per spec §9 (Architecture): multiple AI sessions in the same repository
+ * Multiple AI sessions in the same repository
  * must not mix their identity. Each session is scoped to exactly one capsule.
  *
  * Lifecycle:
@@ -73,20 +73,6 @@ export class SessionManager {
   }
 
   /**
-   * Get a live runtime session by session ID.
-   */
-  get(sessionId: string): RuntimeSession | undefined {
-    return this.liveSessions.get(sessionId);
-  }
-
-  /**
-   * Get all currently active runtime sessions.
-   */
-  getAll(): RuntimeSession[] {
-    return [...this.liveSessions.values()];
-  }
-
-  /**
    * Close a session — marks ended in DB, removes from live map.
    */
   close(sessionId: string): void {
@@ -101,36 +87,6 @@ export class SessionManager {
     this.liveSessions.delete(sessionId);
 
     log.info('Session closed', { sessionId, capsuleId: rts.session.capsuleId });
-  }
-
-  /**
-   * Find the active runtime session for a given agent + capsule combination.
-   * Used by the event loop to route incoming events.
-   */
-  findForEvent(event: ContextEvent): RuntimeSession | undefined {
-    if (event.agentId === undefined) return undefined;
-    for (const rts of this.liveSessions.values()) {
-      if (
-        rts.session.agentId === event.agentId &&
-        rts.capsule.repositoryId === event.repositoryId
-      ) {
-        return rts;
-      }
-    }
-    return undefined;
-  }
-
-  /**
-   * Find by native session ID — for adapter-level session detection.
-   */
-  findByNativeId(nativeSessionId: string): RuntimeSession | undefined {
-    for (const rts of this.liveSessions.values()) {
-      if (rts.nativeSessionId === nativeSessionId) return rts;
-    }
-    // Fall back to DB lookup
-    const dbSession = this.sessionStore.findByNativeSessionId(nativeSessionId);
-    if (dbSession === undefined) return undefined;
-    return this._attachExisting(dbSession.id, nativeSessionId);
   }
 
   private _createNew(params: SessionOpenParams): RuntimeSession {

@@ -6,7 +6,6 @@ import type {
 import type { LocalSession } from '@context-workspace/database';
 import {
   RetrievalEngine,
-  type RetrievalResult,
   type RetrievalQuery,
   type ScoredCandidate,
 } from '@context-workspace/retrieval';
@@ -43,8 +42,6 @@ export interface AssembledContext {
   omittedCount: number;
   /** True when required context alone exceeds the budget */
   overBudget: boolean;
-  /** Retrieval result — available for telemetry / evaluation */
-  retrieval: RetrievalResult;
   /** Milliseconds spent assembling this context */
   assemblyMs: number;
 }
@@ -52,8 +49,6 @@ export interface AssembledContext {
 export interface RuntimeContextOptions {
   /** Maximum tokens for the compiled context. Default: 8000 */
   maxTokens?: number;
-  /** Alias dictionary scope key. Default: session.id */
-  scope?: string;
   /** Active conflicts to show in the compiled context */
   conflicts?: ActiveConflict[];
   /** Objects that must always be included regardless of budget */
@@ -65,12 +60,12 @@ export interface RuntimeContextOptions {
 /**
  * Runtime context assembler.
  *
- * Ties together retrieval + context compilation per spec §16-18 (Build Plan):
+ * Ties together retrieval + context compilation:
  *   1. Retrieve candidates from SQLite (exact → graph → BM25 → category → rerank)
  *   2. Identify hard-required objects (active conflicts, etc.)
  *   3. Compile to token-budgeted Steno string
  *
- * This is the object handed to the agent adapter when it requests context injection.
+ * This is what an agent gets when it asks for the shared context.
  */
 export class RuntimeContextAssembler {
   private readonly engine: RetrievalEngine;
@@ -86,7 +81,7 @@ export class RuntimeContextAssembler {
    *
    * @param session - The session to assemble context for
    * @param query   - Retrieval query (task, resources, etc.)
-   * @param options - Token budget and scope
+   * @param options - Token budget
    */
   async assemble(
     session: LocalSession,
@@ -104,7 +99,7 @@ export class RuntimeContextAssembler {
         capsuleId: session.capsuleId,
         ...query,
       },
-      { scope: session.id, ...options },
+      options,
     );
     return { session, ...assembled };
   }
@@ -116,10 +111,9 @@ export class RuntimeContextAssembler {
   ): Promise<AssembledContext> {
     const start = Date.now();
     const maxTokens = options.maxTokens ?? 8_000;
-    const scope = options.scope ?? query.repositoryId;
     const resolvedQuery: RetrievalQuery = { includeCategories: true, ...query, maxTokens };
 
-    log.debug('Assembling runtime context', { scope, maxTokens: String(maxTokens) });
+    log.debug('Assembling runtime context', { maxTokens: String(maxTokens) });
 
     // Stage 1: Retrieve candidates
     const retrieval = await this.engine.retrieve(resolvedQuery);
@@ -130,7 +124,6 @@ export class RuntimeContextAssembler {
       required: options.required ?? [],
       candidates: options.select?.(retrieval.candidates) ?? retrieval.candidates,
       maxTokens,
-      scope,
       ...(options.conflicts !== undefined ? { conflicts: options.conflicts } : {}),
     };
 
@@ -139,7 +132,6 @@ export class RuntimeContextAssembler {
     const assemblyMs = Date.now() - start;
 
     log.info('Runtime context assembled', {
-      scope,
       estimatedTokens: String(compiled.estimatedTokens),
       included: String(compiled.includedObjectIds.length),
       omitted: String(compiled.omittedCount),
@@ -152,7 +144,6 @@ export class RuntimeContextAssembler {
       includedObjectIds: compiled.includedObjectIds,
       omittedCount: compiled.omittedCount,
       overBudget: compiled.overBudget,
-      retrieval,
       assemblyMs,
     };
   }

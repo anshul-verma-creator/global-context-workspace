@@ -1,6 +1,5 @@
 /**
  * All event types supported by the Global Context Workspace.
- * From spec §3 (Technical Specification).
  * Any new event type MUST be added here and documented.
  */
 
@@ -63,12 +62,12 @@ export const EventTypes = {
 export type EventType = (typeof EventTypes)[keyof typeof EventTypes];
 
 /**
- * Event visibility controls what goes to the cloud and what stays local.
+ * Who may see an event.
  */
 export const EventVisibility = {
-  /** Raw local capture only — never sent to cloud */
+  /** Only the agent that wrote it */
   LOCAL: 'local',
-  /** Shared within repository — sent to cloud */
+  /** All agents in the repository */
   REPOSITORY: 'repository',
   /** Shared workspace-wide */
   WORKSPACE: 'workspace',
@@ -94,68 +93,3 @@ export const EventSources = {
 } as const;
 
 export type EventSource = (typeof EventSources)[keyof typeof EventSources];
-
-/**
- * Whether an event is durable (replayed on reconnect) or ephemeral (latest-state only).
- */
-export const DurabilityClass = {
-  /** Must be delivered, replayed after disconnect */
-  DURABLE: 'durable',
-  /** Latest-state reconciliation on reconnect, no replay */
-  EPHEMERAL: 'ephemeral',
-} as const;
-
-export type DurabilityClass = (typeof DurabilityClass)[keyof typeof DurabilityClass];
-
-/**
- * Map from event type to its durability class.
- * Durable events are replayed after reconnect.
- * Ephemeral events are reconciled to latest state.
- */
-export const EVENT_DURABILITY: Record<EventType, DurabilityClass> = {
-  'session.started': 'durable',
-  'session.idle': 'ephemeral',
-  'session.resumed': 'durable',
-  'session.ended': 'durable',
-
-  'agent.prompt_submitted': 'durable',
-  'agent.response_started': 'ephemeral',
-  'agent.response_completed': 'durable',
-  'agent.tool_started': 'ephemeral',
-  'agent.tool_completed': 'durable',
-  'agent.tool_failed': 'durable',
-
-  'file.read': 'ephemeral',
-  'file.created': 'durable',
-  'file.modified': 'durable',
-  'file.deleted': 'durable',
-
-  'command.started': 'ephemeral',
-  'command.completed': 'durable',
-  'command.failed': 'durable',
-
-  'test.started': 'ephemeral',
-  'test.passed': 'durable',
-  'test.failed': 'durable',
-
-  'git.branch_changed': 'durable',
-  'git.checkout': 'durable',
-  'git.commit': 'durable',
-  'git.merge': 'durable',
-  'git.rebase': 'durable',
-
-  'intent.declared': 'durable',
-  'decision.declared': 'durable',
-  'question.declared': 'durable',
-  'task.started': 'durable',
-  'task.completed': 'durable',
-  'placeholder.declared': 'durable',
-  'handoff.created': 'durable',
-  'assumption.declared': 'durable',
-  'context.resolved': 'durable',
-
-  'lease.acquired': 'durable',
-  'lease.released': 'durable',
-  'lease.expired': 'durable',
-  'lease.conflict': 'durable',
-};

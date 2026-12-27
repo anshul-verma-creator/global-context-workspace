@@ -523,7 +523,7 @@ const search: ToolHandler = (ctx, args) => {
   const limit = num(args, 'limit') ?? 10;
   const types = (strings(args, 'types') ?? []).map((t) => t.toUpperCase());
 
-  // Over-fetch, then filter by type, so a type filter does not starve the result (LE-21).
+  // Over-fetch, then filter by type, so a type filter does not starve the result.
   const found = ctx.runtime.objects.searchFts(ctx.repo.repositoryId, query, limit * 5);
   const results = (types.length > 0 ? found.filter((o) => types.includes(o.type)) : found).slice(0, limit);
 

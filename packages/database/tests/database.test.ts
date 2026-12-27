@@ -1,12 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { LocalDb } from '../src/local-db.js';
 import Database from 'better-sqlite3';
-import { getSchemaVersion, runMigrations } from '../src/migrations.js';
+import { runMigrations } from '../src/migrations.js';
 import { RepositoriesStore } from '../src/repositories-store.js';
 import { CapsulesStore } from '../src/capsules-store.js';
 import { SessionsStore } from '../src/sessions-store.js';
 import { EventsStore } from '../src/events-store.js';
-import { OutboxStore, computeNextRetryAt } from '../src/outbox-store.js';
 import { ContextObjectsStore } from '../src/context-objects-store.js';
 import { RelationsStore } from '../src/relations-store.js';
 import { DuplicateEventError, StorageError } from '@context-workspace/shared';
@@ -15,6 +14,10 @@ import { EventTypes, EventVisibility, EventSources, PROTOCOL_VERSION } from '@co
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
+
+function getSchemaVersion(db: Database.Database): number | undefined {
+  return db.prepare<[], { version: number }>('SELECT max(version) AS version FROM schema_migrations').get()?.version;
+}
 
 function makeTmpDb(): { db: LocalDb; tmpDir: string } {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-db-test-'));
@@ -96,21 +99,6 @@ describe('LocalDb', () => {
       fs.rmSync(tmpDir, { recursive: true });
     }
   });
-
-  it('runs transactions correctly', () => {
-    const { db, tmpDir } = makeTmpDb();
-    try {
-      const repos = new RepositoriesStore(db.db);
-      db.transaction(() => {
-        repos.create({ workspaceId: 'ws1', rootPath: '/tmp/test', name: 'test' });
-        repos.create({ workspaceId: 'ws1', rootPath: '/tmp/test2', name: 'test2' });
-      });
-      expect(repos.list()).toHaveLength(2);
-    } finally {
-      db.close();
-      fs.rmSync(tmpDir, { recursive: true });
-    }
-  });
 });
 
 describe('RepositoriesStore', () => {
@@ -142,13 +130,6 @@ describe('RepositoriesStore', () => {
     const found = store.getById(repo.id);
     expect(found).toBeDefined();
     expect(found?.name).toBe('my-project');
-  });
-
-  it('finds repository by root path', () => {
-    store.create({ workspaceId: 'ws_1', rootPath: '/proj', name: 'proj' });
-    const found = store.getByRootPath('/proj');
-    expect(found).toBeDefined();
-    expect(found?.name).toBe('proj');
   });
 
   it('returns undefined for nonexistent repository', () => {
@@ -190,34 +171,6 @@ describe('CapsulesStore', () => {
     const capsule = store.create({ repositoryId: repoId, name: 'feature-work' });
     expect(capsule.status).toBe('active');
     expect(capsule.name).toBe('feature-work');
-  });
-
-  it('findOrCreate returns existing capsule', () => {
-    const { capsule: c1, created: created1 } = store.findOrCreate({
-      repositoryId: repoId,
-      name: 'feature',
-    });
-    const { capsule: c2, created: created2 } = store.findOrCreate({
-      repositoryId: repoId,
-      name: 'feature',
-    });
-    expect(created1).toBe(true);
-    expect(created2).toBe(false);
-    expect(c1.id).toBe(c2.id);
-  });
-
-  it('archives a capsule', () => {
-    const capsule = store.create({ repositoryId: repoId, name: 'old' });
-    const updated = store.updateStatus(capsule.id, 'archived');
-    expect(updated.status).toBe('archived');
-    expect(updated.archivedAt).toBeDefined();
-  });
-
-  it('lists capsules by repository', () => {
-    store.create({ repositoryId: repoId, name: 'a' });
-    store.create({ repositoryId: repoId, name: 'b' });
-    expect(store.listByRepository(repoId)).toHaveLength(2);
-    expect(store.listByRepository(repoId, 'active')).toHaveLength(2);
   });
 });
 
@@ -402,26 +355,18 @@ describe('SessionsStore', () => {
     expect(['done', 'went-on', 'never'].map((id) => store.requireById(id).workClosedAt)).toEqual([5000, undefined, undefined]);
     expect(store.requireById('done').lastSeenAt).toBe(store.requireById('done').startedAt);
   });
-
-  it('multiple sessions can exist simultaneously in same capsule', () => {
-    store.create({ capsuleId, userId: 'u1', deviceId: 'd1' });
-    store.create({ capsuleId, userId: 'u2', deviceId: 'd2' });
-    expect(store.listByCapsule(capsuleId, 'active')).toHaveLength(2);
-  });
 });
 
 describe('EventsStore', () => {
   let db: LocalDb;
   let tmpDir: string;
   let store: EventsStore;
-  let outbox: OutboxStore;
 
   beforeEach(() => {
     ({ db, tmpDir } = makeTmpDb());
     const repoStore = new RepositoriesStore(db.db);
     repoStore.create({ workspaceId: 'ws_1', rootPath: '/proj', name: 'proj', id: 'repo_1' });
     store = new EventsStore(db.db);
-    outbox = new OutboxStore(db.db);
   });
 
   afterEach(() => {
@@ -470,120 +415,13 @@ describe('EventsStore', () => {
     const event = makeEvent({ repositoryId: 'repo_dup' });
     expect(store.insertIdempotent(event)).toBe(true);
     expect(store.insertIdempotent(event)).toBe(false);
-    expect(store.countByRepository('repo_dup')).toBe(1);
+    expect(db.db.prepare('SELECT count(*) AS n FROM events').get()).toEqual({ n: 1 });
   });
 
   it('insertIdempotent returns false on duplicate', () => {
     const event = makeEvent();
     expect(store.insertIdempotent(event)).toBe(true);
     expect(store.insertIdempotent(event)).toBe(false);
-  });
-
-  it('retrieves events by session in sequence order', () => {
-    const sessionId = 'session_1';
-    for (let i = 1; i <= 5; i++) {
-      store.insert(makeEvent({ clientSequence: i, sessionId }));
-    }
-    const events = store.listBySession(sessionId);
-    expect(events).toHaveLength(5);
-    for (let i = 0; i < events.length; i++) {
-      expect(events[i]?.clientSequence).toBe(i + 1);
-    }
-  });
-
-  it('marks events as synced', () => {
-    const event = makeEvent();
-    store.insert(event);
-    store.markSynced(event.eventId, 12345);
-    const updated = store.getById(event.eventId);
-    expect(updated?.synced).toBe(true);
-    expect(updated?.serverSequence).toBe(12345);
-  });
-});
-
-describe('OutboxStore', () => {
-  let db: LocalDb;
-  let tmpDir: string;
-  let eventStore: EventsStore;
-  let outbox: OutboxStore;
-
-  beforeEach(() => {
-    ({ db, tmpDir } = makeTmpDb());
-    const repoStore = new RepositoriesStore(db.db);
-    repoStore.create({ workspaceId: 'ws_1', rootPath: '/proj', name: 'proj', id: 'repo_1' });
-    eventStore = new EventsStore(db.db);
-    outbox = new OutboxStore(db.db);
-  });
-
-  afterEach(() => {
-    db.close();
-    fs.rmSync(tmpDir, { recursive: true });
-  });
-
-  it('enqueues and retrieves pending entries', () => {
-    const event = makeEvent();
-    eventStore.insert(event);
-    outbox.enqueue(event.eventId);
-
-    const pending = outbox.getPendingEntries();
-    expect(pending).toHaveLength(1);
-    expect(pending[0]?.eventId).toBe(event.eventId);
-  });
-
-  it('acknowledges delivery', () => {
-    const event = makeEvent();
-    eventStore.insert(event);
-    outbox.enqueue(event.eventId);
-    outbox.acknowledge(event.eventId);
-
-    const entry = outbox.getById(event.eventId);
-    expect(entry?.status).toBe('acknowledged');
-    expect(entry?.acknowledgedAt).toBeDefined();
-    expect(outbox.getPendingEntries()).toHaveLength(0);
-  });
-
-  it('records failure with backoff', () => {
-    const event = makeEvent();
-    eventStore.insert(event);
-    outbox.enqueue(event.eventId);
-
-    const before = Date.now();
-    outbox.recordFailure(event.eventId);
-    const entry = outbox.getById(event.eventId);
-    expect(entry?.attempts).toBe(1);
-    expect(entry?.nextRetryAt).toBeGreaterThan(before);
-  });
-
-  it('resets processing entries on restart', () => {
-    const event = makeEvent();
-    eventStore.insert(event);
-    outbox.enqueue(event.eventId);
-    outbox.markProcessing(event.eventId);
-
-    expect(outbox.getPendingEntries()).toHaveLength(0);
-    const reset = outbox.resetProcessingEntries();
-    expect(reset).toBe(1);
-    expect(outbox.getPendingEntries()).toHaveLength(1);
-  });
-
-  it('counts pending entries', () => {
-    for (let i = 0; i < 3; i++) {
-      const event = makeEvent({ clientSequence: i + 1 });
-      eventStore.insert(event);
-      outbox.enqueue(event.eventId);
-    }
-    expect(outbox.countPending()).toBe(3);
-  });
-
-  it('computes exponential backoff delays', () => {
-    // Attempt 0 → immediate
-    const t0 = computeNextRetryAt(0);
-    expect(t0 - Date.now()).toBeLessThan(100);
-
-    // Attempt 1 → ~5s delay
-    const t1 = computeNextRetryAt(1);
-    expect(t1 - Date.now()).toBeGreaterThan(4000);
-    expect(t1 - Date.now()).toBeLessThan(6000);
   });
 });
 

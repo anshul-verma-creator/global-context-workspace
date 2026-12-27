@@ -29,7 +29,7 @@
 
 **You run Claude Code in one window and Antigravity in the other. Neither knows the other exists.** They overwrite each other's files, build the same thing twice, and forget everything when you close them.
 
-Context Workspace gives all your AI coding agents one shared memory, and makes sure that only one of them changes a file at a time. It runs on your computer, works by itself, and you never have to mention it in a prompt.
+Context Workspace gives all your AI coding agents one shared memory, and reserves each file for the agent that is changing it. It runs on your computer, works by itself, and you never have to mention it in a prompt.
 
 <p align="center">
   <img src="docs/images/live.gif" alt="Agents join a project, two of them want the same file, and one waits until it is free" width="92%">
@@ -78,7 +78,7 @@ It adds only its own entries, keeps a copy of every settings file it changes, an
 
 | | |
 |---|---|
-| 🔒 **One agent per file** | The file an agent is changing is reserved for it, without the agent asking. It is free again when the agent is done, closes or crashes. |
+| 🔒 **One agent per file** | The file an agent is changing is reserved for it, without the agent asking. It is free again when the agent hands over, closes or crashes, and at the latest 15 minutes after its last edit. |
 | 🧠 **One shared memory** | Tasks, plans, decisions, open questions and handoffs, for every agent in the project, also tomorrow. |
 | 🔁 **Nothing left behind** | Work that an agent left midway is found again, with its plan, its folder and its files, also in a git worktree. |
 | 🧵 **Somebody checks the seams** | When two agents changed the same files, the last one is told to try both parts together before it finishes. |
@@ -93,14 +93,15 @@ It adds only its own entries, keeps a copy of every settings file it changes, an
 
 ```mermaid
 flowchart LR
-  A[Claude Code] & B[Antigravity] & C[VS Code, Cursor,<br>Codex, OpenCode] -->|before every edit| H{Is the file free?}
+  A[Claude Code, Antigravity,<br>VS Code, OpenCode] -->|before every edit| H{Is the file free?}
   H -->|yes| R[Reserved for this agent.<br>The edit goes through]
-  H -->|no| X[Refused, with who holds it<br>and what they are doing]
-  A & B & C <-->|tasks, plans, decisions,<br>unfinished work| S[(One small database<br>per project,<br>on your computer)]
+  H -->|no| X[Refused, with who holds it<br>and until when]
+  A <-->|tasks, plans, decisions,<br>unfinished work| S[(One small database<br>per project,<br>on your computer)]
+  C[Cursor, Codex] <-->|the same, and their agents<br>ask for a file themselves| S
   S --> L[Live view<br>in your browser]
 ```
 
-1. **Hooks** ask before every edit whether the file is free. The agent does not have to think of it, and cannot forget it.
+1. **Hooks** ask before every edit whether the file is free. The agent does not have to think of it, and cannot forget it. (Cursor and Codex have no such hooks here yet; see the table below.)
 2. **Eleven small tools** ([MCP](https://modelcontextprotocol.io)) let agents write down and look up what matters: plans, decisions, handoffs.
 3. **One SQLite file per project**, outside your repository, holds it all. Nothing in your project changes.
 
@@ -131,24 +132,24 @@ BEFORE YOU FINISH: you are the last one, so nobody else will test how these part
 | Cursor | the agent is told to do it | ✅ |
 | Codex | the agent is told to do it | ✅ |
 
-Any other editor that can use an MCP server gets the shared memory too: see [the setup guide](docs/SETUP.md#other-clients).
+Cursor and Codex are told to ask before they edit, but their agents can forget it. To make that less likely, paste [these few lines](docs/AGENT_INSTRUCTIONS.md) into the rules of your project. Any other editor that can use an MCP server gets the shared memory too: see [the setup guide](docs/SETUP.md#other-clients).
 
 ## 🧪 Tested in a real project
 
-Not only with unit tests: real agents worked in a real shop application, and nobody told them about this tool.
+Not only with unit tests: real agents worked in a real shop application, and no prompt mentioned this tool.
 
 | Test | Result |
 |---|---|
 | Antigravity built a cash drawer and OpenCode a customer wallet, started in the same second, both needing the same three core files | 11,753 new lines in 42 files, never two agents in one file, no line lost |
 | Each agent changed a rule in the other one's half, then new chats took over | They used the new rules without being told |
 | An agent was closed with 5 of 25 places done | Another one finished it from "continue the unfinished work in this project" |
-| Claude Code finished with all tests passing, but the report left out the other agent's part | It was sent back once, found the gap, and closed it |
+| In a small demo shop, Claude Code and Antigravity each finished with all tests passing, but the report left out the other agent's part | Each was sent back once, found the gap, and closed it |
 
 A very small model can still ignore good advice, but it cannot get past a refusal. Every change to this repository is tested on Windows and Linux, and the package is installed and tried on Windows, macOS and Linux.
 
 ## 🔐 Your data
 
-- **Everything stays on your computer.** There is no account, no server and no tracking.
+- **The tool itself sends nothing anywhere.** There is no account, no server and no tracking; everything is stored on your computer. What your agents read from it goes to their AI providers, like everything else you show them.
 - It keeps the first line of what you ask an agent, so that the others know what it is doing. Passwords and keys that it recognises are taken out before anything is stored.
 - The live view is served to your own computer only.
 - Your data is in the folder `.context-runtime` in your user folder. Delete it whenever you like.

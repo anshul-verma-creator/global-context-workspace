@@ -17,12 +17,10 @@ export type FilterResult =
 /**
  * The secret filter runs before any event is stored.
  *
- * Secret scanning before it is stored.
- *
  * Design decisions:
  * - We operate on the serialized payload string to catch secrets in any nested field.
- * - Blocked events (private keys) are never transmitted.
- * - Redacted events have secret values replaced but metadata transmitted.
+ * - Blocked events (private keys) are never stored.
+ * - Redacted events have secret values replaced, and the rest is stored.
  * - Path exclusions block the event entirely if blockExcludedPaths is true.
  */
 export class SecretFilter {

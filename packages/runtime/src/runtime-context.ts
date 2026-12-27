@@ -60,12 +60,12 @@ export interface RuntimeContextOptions {
 /**
  * Runtime context assembler.
  *
- * Ties together retrieval + context compilation(Build Plan):
+ * Ties together retrieval + context compilation:
  *   1. Retrieve candidates from SQLite (exact → graph → BM25 → category → rerank)
  *   2. Identify hard-required objects (active conflicts, etc.)
  *   3. Compile to token-budgeted Steno string
  *
- * This is the object handed to the agent adapter when it requests context injection.
+ * This is what an agent gets when it asks for the shared context.
  */
 export class RuntimeContextAssembler {
   private readonly engine: RetrievalEngine;

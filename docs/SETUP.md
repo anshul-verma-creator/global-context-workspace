@@ -6,7 +6,7 @@ A local MCP server that lets different AI coding agents on one machine (for exam
 
 The hooks below reserve files and tell each agent about the others by themselves. Everything else, such as recording a decision, an agent does with the tools. For an editor without hooks, paste the block from [AGENT_INSTRUCTIONS.md](AGENT_INSTRUCTIONS.md) into your repository.
 
-Nothing leaves your machine.
+The tool itself sends nothing anywhere. What your agents read from it goes to their AI providers, like everything else you show them.
 
 ## The short way
 
@@ -44,7 +44,7 @@ The client must start the server with the repository you want to share as its wo
 
 ## Clients
 
-All four launch the same command: `node /ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js`, no arguments, over stdio. Restart the client (or reload its MCP servers) after changing its configuration.
+They all launch the same command: `node /ABSOLUTE/PATH/TO/apps/mcp/dist/cli.js`, no arguments, over stdio. Restart the client (or reload its MCP servers) after changing its configuration.
 
 ### Claude Code
 

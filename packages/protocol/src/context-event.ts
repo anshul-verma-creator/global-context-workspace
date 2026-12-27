@@ -1,7 +1,7 @@
 import type { EventType, EventVisibility, EventSource } from './event-types.js';
 
 /**
- * The canonical event type(Technical Spec) and §6 (Architecture).
+ * Something that an agent did or wrote down.
  *
  * IMMUTABLE after creation. Never modify a persisted event.
  */

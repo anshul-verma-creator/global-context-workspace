@@ -1,9 +1,6 @@
 /**
  * Token estimator for Steno output.
  *
- * Token estimation must be provider-aware.
- * Hard maximum context budget.
- *
  * Design decision: We provide a heuristic estimator as the default
  * (approximately 4 chars per token for English text).
  * Provider-specific tokenizers can override the estimator when available.

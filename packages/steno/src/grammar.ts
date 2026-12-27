@@ -1,8 +1,6 @@
 /**
  * Steno grammar definitions.
  *
- * Canonical compact grammar after tokenizer benchmarks.
- *
  * Key rules:
  * - Short lowercase labels for structure (task:, decision:, file:, etc.)
  * - IDs for repeated exact entities

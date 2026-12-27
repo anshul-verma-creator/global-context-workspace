@@ -85,14 +85,12 @@ function rowToStoredEvent(row: EventRow): StoredEvent {
     ...(row.chunk_offset !== null ? { chunkOffset: row.chunk_offset } : {}),
     ...(row.chunk_length !== null ? { chunkLength: row.chunk_length } : {}),
   };
-
 }
 
 /**
  * Data access object for the events table.
  *
- * Events are immutable after insertion. Updates are only allowed for
- * columns that are no longer used.
+ * Events are immutable after insertion.
  */
 export class EventsStore {
   private readonly db: Database.Database;

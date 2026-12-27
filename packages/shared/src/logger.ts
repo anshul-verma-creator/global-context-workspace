@@ -1,6 +1,5 @@
 /**
  * Structured logger interface.
- * All log calls should include correlation IDs
  */
 export interface LogContext {
   workspaceId?: string;

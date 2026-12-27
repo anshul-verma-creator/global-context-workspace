@@ -5,7 +5,6 @@ import type { ContextObjectsStore, LeasesStore } from '@context-workspace/databa
 export type ConflictSeverity = 'low' | 'medium' | 'high' | 'critical';
 export type ConflictAction = 'allow' | 'warn' | 'confirm' | 'block';
 
-/** Architecture §12. */
 export const SEVERITY_ACTION: Record<ConflictSeverity, ConflictAction> = {
   low: 'allow',
   medium: 'warn',

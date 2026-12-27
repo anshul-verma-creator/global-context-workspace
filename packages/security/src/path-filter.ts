@@ -4,7 +4,6 @@ import { DEFAULT_FILTER_CONFIG, type FilterConfig } from './filter-config.js';
 /**
  * File path filtering.
  * Determines if a file path should be kept out of the store.
- *
  */
 export interface PathFilterResult {
   excluded: boolean;

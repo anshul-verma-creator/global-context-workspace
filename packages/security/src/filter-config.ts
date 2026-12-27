@@ -1,12 +1,11 @@
 /**
- * Filter configuration — what paths and patterns are that are never stored.
- * Defaults + workspace-configurable.
+ * Which paths are never stored, and which patterns are taken out of a text before it is.
  */
 
 export interface FilterConfig {
   /**
    * File path patterns that are never stored.
-   * These files are never uploaded even if an event references them.
+   * Not even when an event names them.
    */
   excludedPathPatterns: RegExp[];
 

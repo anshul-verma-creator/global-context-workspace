@@ -4,7 +4,6 @@ import { STENO_VERSION } from '../src/grammar.js';
 /**
  * Steno parser — converts a Steno string back to a StenoDocument.
  *
- * Per spec §16 (Technical Specification):
  * - deterministic parsing
  * - no ambiguity
  * - fallback to natural language for unknown labels

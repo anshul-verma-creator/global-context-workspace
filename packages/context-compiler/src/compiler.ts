@@ -14,7 +14,7 @@ const log = createLogger({ component: 'context-compiler' });
 /**
  * Context compiler.
  *
- * And §15 (Technical Specification):
+ * What it does, in this order:
  * 1. Hard-required context (cannot be dropped)
  * 2. Priority tiers
  * 3. Score candidates

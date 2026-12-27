@@ -27,8 +27,6 @@ function rowToRelation(row: RelationRow): ContextRelation {
 /**
  * Data access object for the relations table.
  * Relations form the graph between context objects.
- * Graph initially implemented with PostgreSQL relations.
- * Same pattern here in SQLite local storage.
  */
 export class RelationsStore {
   private readonly db: Database.Database;

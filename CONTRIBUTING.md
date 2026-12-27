@@ -23,6 +23,7 @@ Try your copy with your own editors: `node apps/cli/dist/cli.js setup`. It enter
 | `packages/database` | The SQLite store and its versions |
 | `packages/events`, `protocol`, `retrieval`, `context-compiler`, `steno` | What is written down, and how the right part of it is found and shortened for an agent |
 | `packages/security` | Takes passwords and keys out before anything is stored |
+| `packages/shared` | Small things that all of them use, such as file names and errors |
 | `packages/npm` | Puts it all into one package, installs that like a user, and tries it (`pnpm package`) |
 | `packages/e2e-tests` | Tests with real servers and hooks, each in a process of its own |
 

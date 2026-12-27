@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { ContextCompiler } from '../src/compiler.js';
-import { checkPromotion, DEFAULT_PROMOTION_RULES } from '../src/promotion.js';
+import { } from '../src/promotion.js';
 import type { ContextObject } from '@context-workspace/protocol';
 import { TokenBudgetExceededError } from '@context-workspace/shared';
-import { parseStenoDocument, estimateTokens } from '@context-workspace/steno';
+import { estimateTokens } from '@context-workspace/steno';
 import type { TokenEstimator } from '@context-workspace/steno';
 import type { ScoredCandidate } from '@context-workspace/retrieval';
 
@@ -73,7 +73,6 @@ describe('ContextCompiler', () => {
       required: [],
       candidates: [],
       maxTokens: 8000,
-      scope: 'session_1',
     });
     expect(result.serialized).toContain('steno:v1');
     expect(result.includedObjectIds).toHaveLength(0);
@@ -86,7 +85,6 @@ describe('ContextCompiler', () => {
       required,
       candidates: [],
       maxTokens: 8000,
-      scope: 'session_1',
     });
 
     expect(result.includedObjectIds).toContain('dec-1');
@@ -108,7 +106,6 @@ describe('ContextCompiler', () => {
       required: [],
       candidates: scoredCandidates,
       maxTokens: 200, // Tight budget
-      scope: 'session_1',
     });
 
     expect(result.estimatedTokens).toBeLessThanOrEqual(300); // Some tolerance
@@ -120,7 +117,6 @@ describe('ContextCompiler', () => {
       required: [makeDecision('dec-1', 'Use queue retry'), makeHandoff('handoff-1')],
       candidates: [],
       maxTokens: 8000,
-      scope: 'session_1',
     });
 
     expect(result.serialized).toContain('decision');
@@ -133,39 +129,11 @@ describe('ContextCompiler', () => {
       required: [makePlaceholder('ph-1', 'src/config.ts')],
       candidates: [],
       maxTokens: 8000,
-      scope: 'session_1',
     });
 
     expect(result.serialized).toContain('placeholder');
     expect(result.serialized).toContain('src/config.ts');
     expect(result.serialized).toContain('Hardcoded timeout');
-  });
-
-  it('serialized output is valid Steno', () => {
-    const result = compiler.compile({
-      required: [makeDecision('dec-1', 'Use queue-based retry'), makeHandoff('handoff-1')],
-      candidates: [],
-      maxTokens: 8000,
-      scope: 'session_1',
-    });
-
-    const parsed = parseStenoDocument(result.serialized);
-    expect(parsed.ok).toBe(true);
-  });
-
-  it('compileStrict throws when required exceeds budget', () => {
-    const required = Array.from({ length: 100 }, (_, i) =>
-      makeDecision(`dec-${i}`, `Decision ${i} with lots of text to ensure budget is exceeded`),
-    );
-
-    expect(() =>
-      compiler.compileStrict({
-        required,
-        candidates: [],
-        maxTokens: 10, // Impossibly small
-        scope: 'session_1',
-      }),
-    ).toThrow(TokenBudgetExceededError);
   });
 
   it('higher scored candidates are included before lower scored ones', () => {
@@ -179,7 +147,6 @@ describe('ContextCompiler', () => {
         { object: high, score: 10, stages: ['exact'] },
       ],
       maxTokens: 8000,
-      scope: 'session_1',
     });
 
     const highIdx = result.includedObjectIds.indexOf('high-1');
@@ -197,7 +164,6 @@ describe('ContextCompiler - conflicts', () => {
       required: [],
       candidates: [],
       maxTokens: 8000,
-      scope: 'session_1',
       conflicts: [
         { resource: 'src/payment/processor.ts', severity: 'critical', agentId: 'agent-2', message: 'Concurrent modification detected' },
       ],
@@ -205,53 +171,6 @@ describe('ContextCompiler - conflicts', () => {
 
     expect(result.serialized).toContain('conflicts');
     expect(result.serialized).toContain('critical');
-  });
-});
-
-describe('PromotionEngine', () => {
-  it('promotes agent_inferred candidate with enough evidence', () => {
-    const obj: ContextObject = {
-      ...baseObj,
-      id: 'obj-1',
-      type: 'DECISION',
-      authority: 'agent_inferred',
-      status: 'candidate',
-      content: { kind: 'decision', description: 'test', requiresConfirmation: false },
-    };
-
-    const result = checkPromotion(obj, 3, DEFAULT_PROMOTION_RULES);
-    expect(result.eligible).toBe(true);
-    expect(result.toStatus).toBe('active');
-    expect(result.requiresConfirmation).toBe(false);
-  });
-
-  it('does not promote with insufficient evidence', () => {
-    const obj: ContextObject = {
-      ...baseObj,
-      id: 'obj-1',
-      type: 'DECISION',
-      authority: 'agent_inferred',
-      status: 'candidate',
-      content: { kind: 'decision', description: 'test', requiresConfirmation: false },
-    };
-
-    const result = checkPromotion(obj, 1, DEFAULT_PROMOTION_RULES);
-    expect(result.eligible).toBe(false);
-  });
-
-  it('promotes agent_explicit immediately', () => {
-    const obj: ContextObject = {
-      ...baseObj,
-      id: 'obj-1',
-      type: 'INTENT',
-      authority: 'agent_explicit',
-      status: 'candidate',
-      content: { kind: 'intent', description: 'test' },
-    };
-
-    const result = checkPromotion(obj, 1, DEFAULT_PROMOTION_RULES);
-    expect(result.eligible).toBe(true);
-    expect(result.toStatus).toBe('active');
   });
 });
 
@@ -289,7 +208,7 @@ describe('ContextCompiler token budget', () => {
     const candidates = Array.from({ length: 12 }, (_, i) =>
       scored(decision(`Decision ${i} about module ${i}`, rationale), 12 - i),
     );
-    const out = new ContextCompiler().compile({ required: [], candidates, maxTokens: 200, scope: 's' });
+    const out = new ContextCompiler().compile({ required: [], candidates, maxTokens: 200 });
     expect(estimateTokens(out.serialized)).toBeLessThanOrEqual(200);
     expect(out.estimatedTokens).toBe(estimateTokens(out.serialized));
     expect(out.omittedCount).toBeGreaterThan(0);
@@ -302,7 +221,6 @@ describe('ContextCompiler token budget', () => {
       required: [],
       candidates: [scored(decision('KEEP me', 'r'), 9), scored(decision('DROP me', 'r'.repeat(900)), 1)],
       maxTokens: 60,
-      scope: 's',
     });
     expect(out.serialized).toContain('KEEP me');
     expect(out.serialized).not.toContain('DROP me');
@@ -313,7 +231,6 @@ describe('ContextCompiler token budget', () => {
       required: [decision('MUST', 'r'.repeat(2000))],
       candidates: [],
       maxTokens: 50,
-      scope: 's',
     });
     expect(out.serialized).toContain('MUST');
     expect(out.overBudget).toBe(true);
@@ -324,7 +241,6 @@ describe('ContextCompiler token budget', () => {
       required: [intent('queue retry', ['src/a.ts'], 'cursor (bob) #aaaa')],
       candidates: [],
       maxTokens: 500,
-      scope: 's',
     });
     expect(out.serialized).toContain('src/a.ts');
     expect(out.serialized).toContain('by: cursor (bob) #aaaa');
@@ -381,7 +297,7 @@ describe('ContextCompiler token budget', () => {
         ),
       );
     }
-    const out = new ContextCompiler().compile({ required: [], candidates, maxTokens: 200, scope: 's' });
+    const out = new ContextCompiler().compile({ required: [], candidates, maxTokens: 200 });
     expect(estimateTokens(out.serialized)).toBeLessThanOrEqual(200);
     expect(out.estimatedTokens).toBe(estimateTokens(out.serialized));
     expect(out.omittedCount).toBeGreaterThan(0);
@@ -396,7 +312,6 @@ describe('ContextCompiler token budget', () => {
         scored(decision('SMALL low', 'r'), 1),
       ],
       maxTokens: 100,
-      scope: 's',
     });
     expect(out.serialized).not.toContain('HUGE top');
     expect(out.serialized).toContain('SMALL low');
@@ -426,7 +341,6 @@ describe('ContextCompiler trimming (step 3)', () => {
       candidates: small.slice(0, count),
       conflicts,
       maxTokens: 100_000,
-      scope: 's',
     }).estimatedTokens;
 
   it('removes the lowest-scored candidates first and counts them with the skipped ones', () => {
@@ -436,7 +350,6 @@ describe('ContextCompiler trimming (step 3)', () => {
       required: [],
       candidates: [small[2], huge, small[0], small[3], small[1]] as ScoredCandidate[],
       maxTokens: budget,
-      scope: 's',
     });
     const order = ['dec-AAAA', 'dec-BBBB', 'dec-CCCC', 'dec-DDDD'];
     const kept = out.includedObjectIds;
@@ -463,7 +376,6 @@ describe('ContextCompiler trimming (step 3)', () => {
       candidates: small.slice(0, 2),
       conflicts,
       maxTokens: budget,
-      scope: 's',
     });
     expect(out.serialized).toContain('src/crit.ts');
     expect(out.serialized).not.toContain('src/low-priority-noise.ts');
@@ -478,7 +390,6 @@ describe('ContextCompiler trimming (step 3)', () => {
       candidates: small,
       conflicts: [{ resource: `src/${'c'.repeat(300)}.ts`, severity: 'critical' }],
       maxTokens: 80,
-      scope: 's',
     });
     expect(out.serialized).toContain('[critical]');
     expect(out.includedObjectIds).toEqual([]);

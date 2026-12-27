@@ -19,8 +19,7 @@ export default tseslint.config(
       '@typescript-eslint/prefer-nullish-coalescing': 'error',
       '@typescript-eslint/strict-boolean-expressions': 'warn',
       '@typescript-eslint/no-floating-promises': 'error',
-      // Lint debt (see docs/BUILD_STATUS.md): rules with existing violations are
-      // warnings, capped per package by --max-warnings. Ratchet down, never up.
+      // Rules with existing violations are warnings, capped per package by --max-warnings. Lower the caps, never raise them.
       '@typescript-eslint/array-type': 'warn',
       '@typescript-eslint/consistent-generic-constructors': 'warn',
       '@typescript-eslint/dot-notation': 'warn',

@@ -3,7 +3,7 @@ import type { ContextObject } from '@context-workspace/protocol';
 
 /**
  * Retrieval query — the input to the retrieval engine.
- * Per spec §12 (Technical Specification): ContextQuery type.
+ * ContextQuery type.
  */
 export interface RetrievalQuery {
   workspaceId: string;
@@ -79,7 +79,7 @@ export interface RetrievalScore {
 }
 
 /**
- * Scoring weights — configurable per spec §14 (Technical Specification).
+ * Scoring weights — configurable(Technical Specification).
  * These are configuration, not hard-coded.
  */
 export interface ScoringWeights {

@@ -2,7 +2,7 @@
  * Context object types — the structured knowledge objects that form
  * the shared memory of the workspace.
  *
- * Per spec §8 (Architecture): These are derived, not canonical storage.
+ * These are derived, not canonical storage.
  * Context objects are materialized views over events.
  */
 
@@ -93,7 +93,6 @@ export type ContextObjectVisibility =
 
 /**
  * Relationship types between context objects.
- * Per spec §8 (Architecture).
  */
 export const RelationTypes = {
   CONTINUES: 'continues',
@@ -302,23 +301,4 @@ export interface ContextRelation {
   repositoryId: string;
   createdAt: number;
   metadata?: Record<string, string>;
-}
-
-/**
- * Agent capabilities — declared by each provider adapter at initialization.
- * Per spec §19 (Technical Specification): universal agent adapter interface.
- */
-export interface AgentCapabilities {
-  /** Provider name (e.g. 'claude', 'cursor', 'gemini', 'copilot') */
-  provider: string;
-  /** Whether this adapter can detect existing sessions */
-  canDetectSessions: boolean;
-  /** Whether this adapter can inject context into the agent side channel */
-  canInjectContext: boolean;
-  /** Whether this adapter supports live event streaming */
-  canStreamEvents: boolean;
-  /** Whether this adapter can capture prompt/response content */
-  canCaptureContent: boolean;
-  /** Provider-declared model name(s), if known */
-  models?: string[];
 }

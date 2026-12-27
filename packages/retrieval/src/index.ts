@@ -11,6 +11,5 @@
 export * from './retrieval-engine.js';
 export * from './scorer.js';
 export * from './retrieval-query.js';
-export * from './telemetry.js';
 export * from './decision-validity.js';
 export * from './category-assembler.js';

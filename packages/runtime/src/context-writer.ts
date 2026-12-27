@@ -6,7 +6,6 @@ import { StorageError, generateId, nowMs } from '@context-workspace/shared';
 import type { ContextRuntime } from './runtime.js';
 import type { RepoIdentity } from './repo-identity.js';
 import type { AgentIdentity } from './agent-identity.js';
-import { storedEventToContextEvent } from './sync-client.js';
 
 export type WriteResult =
   | { ok: true; event: ContextEvent; objects: ContextObject[]; redacted: boolean }
@@ -72,13 +71,8 @@ export class ContextWriter {
       );
     }
 
-    const stored = this.runtime.events.getById(event.eventId);
-    if (stored === undefined) {
-      throw new StorageError(`Event ${event.eventId} missing after insert`);
-    }
-    const storedEvent = storedEventToContextEvent(stored);
-    const objects = this.apply(projectEvent(storedEvent, { label: this.identity.label }), storedEvent);
-    return { ok: true, event: storedEvent, objects, redacted: result.action === 'redact' };
+    const objects = this.apply(projectEvent(result.event, { label: this.identity.label }), result.event);
+    return { ok: true, event: result.event, objects, redacted: result.action === 'redact' };
   }
 
   private apply(projection: Projection, event: ContextEvent): ContextObject[] {

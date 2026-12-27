@@ -1,9 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { serializeStenoDocument } from '../src/serializer.js';
-import { parseStenoDocument } from '../src/parser.js';
+import { parseStenoDocument } from './parser.js';
 import { STENO_VERSION } from '../src/grammar.js';
 import type { StenoDocument } from '../src/grammar.js';
-import { AliasDictionaryManager } from '../src/alias-dictionary.js';
 import { estimateTokens, heuristicEstimator } from '../src/token-estimator.js';
 
 function makeDoc(overrides: Partial<StenoDocument> = {}): StenoDocument {
@@ -29,7 +28,7 @@ describe('Steno serializer + parser round-trip', () => {
       ],
     });
 
-    const serialized = serializeStenoDocument(doc, new Map());
+    const serialized = serializeStenoDocument(doc);
     expect(serialized).toContain('decision');
     expect(serialized).toContain('Use queue-based retry');
     expect(serialized).toContain('Prevents duplicate execution');
@@ -59,7 +58,7 @@ describe('Steno serializer + parser round-trip', () => {
       ],
     });
 
-    const serialized = serializeStenoDocument(doc, new Map());
+    const serialized = serializeStenoDocument(doc);
     const parsed = parseStenoDocument(serialized);
 
     expect(parsed.ok).toBe(true);
@@ -85,7 +84,7 @@ describe('Steno serializer + parser round-trip', () => {
       ],
     });
 
-    const serialized = serializeStenoDocument(doc, new Map());
+    const serialized = serializeStenoDocument(doc);
     const parsed = parseStenoDocument(serialized);
 
     expect(parsed.ok).toBe(true);
@@ -108,7 +107,7 @@ describe('Steno serializer + parser round-trip', () => {
       ],
     });
 
-    const serialized = serializeStenoDocument(doc, new Map());
+    const serialized = serializeStenoDocument(doc);
     const parsed = parseStenoDocument(serialized);
 
     expect(parsed.ok).toBe(true);
@@ -117,7 +116,7 @@ describe('Steno serializer + parser round-trip', () => {
 
   it('handles empty block list', () => {
     const doc = makeDoc({ blocks: [] });
-    const serialized = serializeStenoDocument(doc, new Map());
+    const serialized = serializeStenoDocument(doc);
     const parsed = parseStenoDocument(serialized);
     expect(parsed.ok).toBe(true);
     expect(parsed.document?.blocks).toHaveLength(0);
@@ -133,7 +132,7 @@ describe('Steno author line', () => {
       resources: ['src/a.ts', 'src/b.ts'],
       by: 'cursor (bob) #aaaa',
     };
-    const serialized = serializeStenoDocument(makeDoc({ blocks: [block] }), new Map());
+    const serialized = serializeStenoDocument(makeDoc({ blocks: [block] }));
     expect(serialized).toContain('  by: cursor (bob) #aaaa');
     const parsed = parseStenoDocument(serialized);
     expect(parsed.document?.blocks[0]).toEqual(block);
@@ -141,7 +140,7 @@ describe('Steno author line', () => {
 
   it('round-trips a handoff block with by', () => {
     const block = { label: 'handoff' as const, id: 'h1', summary: 'done', by: 'claude (amy) #bbbb' };
-    const parsed = parseStenoDocument(serializeStenoDocument(makeDoc({ blocks: [block] }), new Map()));
+    const parsed = parseStenoDocument(serializeStenoDocument(makeDoc({ blocks: [block] })));
     expect(parsed.document?.blocks[0]).toEqual(block);
   });
 });
@@ -159,47 +158,8 @@ describe('Steno handoff lists with author', () => {
       issues: ['flaky timer', 'slow startup'],
       by: 'cursor (bob) #aaaa',
     };
-    const parsed = parseStenoDocument(serializeStenoDocument(makeDoc({ blocks: [block] }), new Map()));
+    const parsed = parseStenoDocument(serializeStenoDocument(makeDoc({ blocks: [block] })));
     expect(parsed.document?.blocks[0]).toEqual(block);
-  });
-});
-
-describe('Alias dictionary', () => {
-  it('does not alias short strings', () => {
-    const mgr = new AliasDictionaryManager('session', 1, 2);
-    const result = mgr.recordUsage('short');
-    expect(result).toBe('short');
-  });
-
-  it('aliases long strings after threshold', () => {
-    const mgr = new AliasDictionaryManager('session', 1, 2);
-    const longValue = 'src/payment/services/retry-handler.ts';
-
-    mgr.recordUsage(longValue);
-    const alias = mgr.recordUsage(longValue);
-
-    expect(alias).toMatch(/^~/);
-    expect(alias.length).toBeLessThan(longValue.length);
-  });
-
-  it('resolves alias back to canonical value', () => {
-    const mgr = new AliasDictionaryManager('session', 1, 2);
-    const longValue = 'src/payment/services/retry-handler.ts';
-
-    mgr.recordUsage(longValue);
-    const alias = mgr.recordUsage(longValue);
-    expect(mgr.resolve(alias)).toBe(longValue);
-  });
-
-  it('does not alias the same string twice', () => {
-    const mgr = new AliasDictionaryManager('session', 1, 2);
-    const value = 'src/payment/services/very-long-path-name.ts';
-
-    mgr.recordUsage(value);
-    const alias1 = mgr.recordUsage(value);
-    const alias2 = mgr.recordUsage(value);
-
-    expect(alias1).toBe(alias2);
   });
 });
 

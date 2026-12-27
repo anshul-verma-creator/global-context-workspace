@@ -2,23 +2,20 @@
   "name": "context-workspace-monorepo",
   "version": "0.1.0",
   "private": true,
-  "description": "Global Context Workspace — multi-agent AI coordination system",
+  "description": "Shared memory and file reservations for AI coding agents on one computer",
   "engines": {
-    "node": ">=22.0.0",
+    "node": ">=22.14.0",
     "pnpm": ">=10.0.0"
   },
   "scripts": {
     "build": "pnpm -r build",
     "test": "pnpm -r test",
-    "test:unit": "pnpm -r test:unit",
-    "test:integration": "pnpm -r test:integration",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "clean": "pnpm -r clean",
     "format": "prettier --write \"**/*.{ts,json,md}\" --ignore-path .prettierignore",
     "format:check": "prettier --check \"**/*.{ts,json,md}\" --ignore-path .prettierignore",
-    "dev:server": "pnpm --filter @context-workspace/server dev",
-    "dev:runtime": "pnpm --filter @context-workspace/runtime dev"
+    "package": "pnpm build && pnpm --filter context-workspace bundle && pnpm --filter context-workspace smoke"
   },
   "devDependencies": {
     "@types/node": "^26.6.2",
@@ -33,5 +30,6 @@
     "onlyBuiltDependencies": [
       "esbuild"
     ]
-  }
+  },
+  "license": "MIT"
 }

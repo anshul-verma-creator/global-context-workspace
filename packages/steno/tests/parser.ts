@@ -1,5 +1,5 @@
-import type { StenoDocument, StenoBlock } from './grammar.js';
-import { STENO_VERSION } from './grammar.js';
+import type { StenoDocument, StenoBlock } from '../src/grammar.js';
+import { STENO_VERSION } from '../src/grammar.js';
 
 /**
  * Steno parser — converts a Steno string back to a StenoDocument.

@@ -27,7 +27,7 @@ function rowToRelation(row: RelationRow): ContextRelation {
 /**
  * Data access object for the relations table.
  * Relations form the graph between context objects.
- * Per spec §8 (Architecture): graph initially implemented with PostgreSQL relations.
+ * Graph initially implemented with PostgreSQL relations.
  * Same pattern here in SQLite local storage.
  */
 export class RelationsStore {
@@ -92,12 +92,6 @@ export class RelationsStore {
     };
   }
 
-  getById(id: string): ContextRelation | undefined {
-    const stmt = this.prepare<[string], RelationRow>('SELECT * FROM relations WHERE id = ?');
-    const row = stmt.get(id);
-    return row !== undefined ? rowToRelation(row) : undefined;
-  }
-
   /** Get all relations from a given object. */
   listFrom(
     fromId: string,
@@ -150,13 +144,5 @@ export class RelationsStore {
     const incoming = toStmt.all(objectId, relationType).map((r) => r.from_id);
 
     return [...new Set([...outgoing, ...incoming])];
-  }
-
-  delete(id: string): void {
-    const stmt = this.db.prepare('DELETE FROM relations WHERE id = ?');
-    const result = stmt.run(id);
-    if (result.changes === 0) {
-      throw new NotFoundError('Relation', id);
-    }
   }
 }

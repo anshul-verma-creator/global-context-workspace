@@ -294,30 +294,6 @@ export class ContextObjectsStore {
     }
   }
 
-
-  /** Count by type for a repository (for observability). */
-  countByType(repositoryId: string): Record<string, number> {
-    const stmt = this.db.prepare<[string], { type: string; count: number }>(`
-      SELECT type, COUNT(*) as count FROM context_objects
-      WHERE repository_id = ?
-      GROUP BY type
-    `);
-    const rows = stmt.all(repositoryId);
-    return Object.fromEntries(rows.map((r) => [r.type, r.count]));
-  }
-
-  /**
-   * Return all distinct repository IDs that have at least one context object.
-   * Used by MCP server as fallback when the repositories table is not populated
-   * (e.g. Agent B that joined via cloud sync without explicit repository creation).
-   */
-  listDistinctRepositoryIds(): string[] {
-    const stmt = this.db.prepare<[], { repository_id: string }>(
-      'SELECT DISTINCT repository_id FROM context_objects ORDER BY repository_id',
-    );
-    return stmt.all().map((r) => r.repository_id);
-  }
-
   private _updateFts(
     id: string,
     type: string,

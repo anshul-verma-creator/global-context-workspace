@@ -4,8 +4,8 @@ import { HandoffManager, PlaceholderManager, isProjectFolder, resolveRepoIdentit
 import type { RepoIdentity } from '@context-workspace/runtime';
 import { ValidationError, createLogger, nowMs, oneLine } from '@context-workspace/shared';
 import { validateArgs } from './arg-validation.js';
-import { MCP_RESOURCES } from './legacy-cloud-mcp-server.js';
-import type { JsonRpcRequest, JsonRpcResponse } from './legacy-cloud-mcp-server.js';
+import { MCP_RESOURCES } from './json-rpc.js';
+import type { JsonRpcRequest, JsonRpcResponse } from './json-rpc.js';
 import type { LocalAgentContext } from './local-agent-context.js';
 import {
   LOCAL_SERVER_INSTRUCTIONS,

@@ -92,13 +92,12 @@ describe('ConflictEngine', () => {
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-conflict-test-'));
     runtime = new ContextRuntime({ dbPath: path.join(tmpDir, 'test.db') });
-    runtime.start();
     runtime.repositories.create({ workspaceId: 'ws_1', rootPath: '/proj', name: 'proj', id: 'r1' });
     engine = new ConflictEngine(runtime.leases, runtime.objects);
   });
 
   afterEach(() => {
-    runtime.stop();
+    runtime.close();
     fs.rmSync(tmpDir, { recursive: true });
   });
 

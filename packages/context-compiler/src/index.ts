@@ -4,4 +4,3 @@
  */
 
 export * from './compiler.js';
-export * from './promotion.js';

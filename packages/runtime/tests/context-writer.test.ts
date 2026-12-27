@@ -25,14 +25,13 @@ describe('ContextWriter', () => {
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-writer-test-'));
     runtime = new ContextRuntime({ dbPath: path.join(tmpDir, 'test.db') });
-    runtime.start();
     runtime.repositories.create({ workspaceId: 'local', rootPath: '/proj', name: 'proj', id: repo.repositoryId });
     const capsule = runtime.capsules.create({ repositoryId: repo.repositoryId, name: 'main' });
     writer = new ContextWriter(runtime, repo, identity, capsule.id);
   });
 
   afterEach(() => {
-    runtime.stop();
+    runtime.close();
     fs.rmSync(tmpDir, { recursive: true });
   });
 
@@ -55,7 +54,6 @@ describe('ContextWriter', () => {
     expect(r.objects[0]!.provenance.sourceEventIds).toEqual([r.event.eventId]);
     expect(r.objects[0]!.provenance).toMatchObject({ agentId: identity.agentId, userId: 'u', deviceId: 'd', description: identity.label });
     expect(runtime.objects.getById(r.objects[0]!.id)).toBeDefined();
-    expect(runtime.outbox.getPendingEntries(10).map((e) => e.eventId)).toContain(r.event.eventId);
     expect(r).toMatchObject({ redacted: false });
   });
 
@@ -78,16 +76,15 @@ describe('ContextWriter', () => {
 
   // DEFAULT_FILTER_CONFIG marks the Private Key PEM pattern blockEvent: true, so the action is 'block'.
   it('blocks a private key and stores nothing', () => {
-    const before = runtime.events.countByRepository(repo.repositoryId);
+    const before = runtime.db.db.prepare('SELECT count(*) AS n FROM events').get();
     const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEow' + 'IBAAKCAQEA\n-----END RSA PRIVATE KEY-----';
     const r = writer.write('decision.declared', { kind: 'decision.declared', description: pem });
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.reason).toBe('blocked');
     expect(r.detail.length).toBeGreaterThan(0);
-    expect(runtime.events.countByRepository(repo.repositoryId)).toBe(before);
+    expect(runtime.db.db.prepare('SELECT count(*) AS n FROM events').get()).toEqual(before);
     expect(runtime.objects.list({ repositoryId: repo.repositoryId })).toHaveLength(0);
-    expect(runtime.outbox.getPendingEntries(10)).toHaveLength(0);
   });
 
   it('superseding marks the old decision superseded and links them', () => {

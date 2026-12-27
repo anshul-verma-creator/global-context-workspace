@@ -92,7 +92,7 @@ function rowToStoredEvent(row: EventRow): StoredEvent {
  * Data access object for the events table.
  *
  * Events are immutable after insertion. Updates are only allowed for
- * server_sequence and synced status (set after cloud acknowledgement).
+ * columns that are no longer used.
  */
 export class EventsStore {
   private readonly db: Database.Database;
@@ -218,96 +218,5 @@ export class EventsStore {
       throw new NotFoundError('Event', eventId);
     }
     return event;
-  }
-
-  /** Get events for a session in client_sequence order. */
-  listBySession(
-    sessionId: string,
-    options?: { limit?: number; offset?: number },
-  ): StoredEvent[] {
-    const limit = options?.limit ?? 1000;
-    const offset = options?.offset ?? 0;
-    const stmt = this.db.prepare<[string, number, number], EventRow>(`
-      SELECT * FROM events
-      WHERE session_id = ?
-      ORDER BY client_sequence ASC
-      LIMIT ? OFFSET ?
-    `);
-    return stmt.all(sessionId, limit, offset).map(rowToStoredEvent);
-  }
-
-  /** Get events for a capsule ordered by timestamp. */
-  listByCapsule(
-    capsuleId: string,
-    options?: { limit?: number; since?: number },
-  ): StoredEvent[] {
-    if (options?.since !== undefined) {
-      const stmt = this.db.prepare<[string, number, number], EventRow>(`
-        SELECT * FROM events
-        WHERE capsule_id = ? AND timestamp > ?
-        ORDER BY timestamp ASC
-        LIMIT ?
-      `);
-      return stmt.all(capsuleId, options.since, options.limit ?? 1000).map(rowToStoredEvent);
-    }
-    const stmt = this.db.prepare<[string, number], EventRow>(`
-      SELECT * FROM events
-      WHERE capsule_id = ?
-      ORDER BY timestamp ASC
-      LIMIT ?
-    `);
-    return stmt.all(capsuleId, options?.limit ?? 1000).map(rowToStoredEvent);
-  }
-
-  /** Get events pending sync (not yet acknowledged by server). */
-  listPendingSync(repositoryId: string, limit: number = 100): StoredEvent[] {
-    const stmt = this.db.prepare<[string, number], EventRow>(`
-      SELECT e.* FROM events e
-      INNER JOIN outbox o ON e.event_id = o.event_id
-      WHERE e.repository_id = ? AND o.status = 'pending'
-      ORDER BY e.timestamp ASC
-      LIMIT ?
-    `);
-    return stmt.all(repositoryId, limit).map(rowToStoredEvent);
-  }
-
-  /** Mark an event as synced with server sequence. */
-  markSynced(eventId: string, serverSequence: number): void {
-    const stmt = this.db.prepare(`
-      UPDATE events
-      SET synced = 1, server_sequence = ?
-      WHERE event_id = ?
-    `);
-    stmt.run(serverSequence, eventId);
-  }
-
-  /** Get events by type for a repository since a timestamp. */
-  listByType(
-    repositoryId: string,
-    type: string,
-    since?: number,
-  ): StoredEvent[] {
-    if (since !== undefined) {
-      const stmt = this.db.prepare<[string, string, number], EventRow>(`
-        SELECT * FROM events
-        WHERE repository_id = ? AND type = ? AND timestamp >= ?
-        ORDER BY timestamp ASC
-      `);
-      return stmt.all(repositoryId, type, since).map(rowToStoredEvent);
-    }
-    const stmt = this.db.prepare<[string, string], EventRow>(`
-      SELECT * FROM events
-      WHERE repository_id = ? AND type = ?
-      ORDER BY timestamp ASC
-    `);
-    return stmt.all(repositoryId, type).map(rowToStoredEvent);
-  }
-
-  /** Count events by repository for observability. */
-  countByRepository(repositoryId: string): number {
-    const stmt = this.db.prepare<[string], { count: number }>(
-      'SELECT COUNT(*) as count FROM events WHERE repository_id = ?',
-    );
-    return stmt.get(repositoryId)?.count ?? 0;
   }
 }

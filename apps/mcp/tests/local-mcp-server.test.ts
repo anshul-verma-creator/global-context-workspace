@@ -7,7 +7,7 @@ import type { DetectedConflict } from '@context-workspace/runtime';
 import { LocalMcpServer } from '../src/local-mcp-server.js';
 import { openLocalAgentContext } from '../src/local-agent-context.js';
 import { SUPPORTED_PROTOCOL_VERSIONS } from '../src/tool-definitions.js';
-import type { JsonRpcResponse } from '../src/legacy-cloud-mcp-server.js';
+import type { JsonRpcResponse } from '../src/json-rpc.js';
 import { makeHome, makeRepo, removeFixtures } from './helpers/fixtures.js';
 
 /** Injectable clock. Starts at real time so intents (stamped with real time) are live relative to it. */
@@ -65,6 +65,15 @@ async function call(server: LocalMcpServer, tool: string, args: Record<string, u
   const res = await raw(server, 'tools/call', { name: tool, arguments: args });
   const result = res.result as { content: { text: string }[]; isError?: boolean };
   return { text: result.content[0]?.text ?? '', notices: result.content[1]?.text, isError: result.isError };
+}
+
+/** What was written down, in order. */
+function eventsOf(peek: LocalAgentContext, type?: string): { type: string; sessionId: string; payload: unknown }[] {
+  const all = peek.runtime.db.db
+    .prepare<[], { type: string; sessionId: string; payload: string }>('SELECT type, session_id AS sessionId, payload FROM events ORDER BY client_sequence')
+    .all()
+    .map((event) => ({ ...event, payload: JSON.parse(event.payload) as unknown }));
+  return type === undefined ? all : all.filter((event) => event.type === type);
 }
 
 function idOf(text: string): string {
@@ -188,9 +197,8 @@ describe('leases', () => {
     await call(b, 'context_lease', { action: 'acquire', resource: 'src/payment/retry.ts', confirmed: true });
     const peek = openLocalAgentContext({ cwd: repo, env: { CONTEXT_HOME: home, CONTEXT_USER: 'peek' } });
     try {
-      const id = peek.repo.repositoryId;
-      const acquired = peek.runtime.events.listByType(id, 'lease.acquired');
-      const conflicts = peek.runtime.events.listByType(id, 'lease.conflict');
+      const acquired = eventsOf(peek, 'lease.acquired');
+      const conflicts = eventsOf(peek, 'lease.conflict');
       expect(acquired).toHaveLength(2);
       expect(conflicts).toHaveLength(1);
       expect(conflicts[0]?.payload).toMatchObject({
@@ -585,9 +593,9 @@ describe('handoff and resolve', () => {
     await call(a, 'context_handoff', { action: 'create', summary: 'done' });
     const peek = openLocalAgentContext({ cwd: repo, env: { CONTEXT_HOME: home, CONTEXT_USER: 'peek' } });
     try {
-      const created = peek.runtime.events.listByType(peek.repo.repositoryId, 'handoff.created');
+      const created = eventsOf(peek, 'handoff.created');
       expect(created).toHaveLength(1);
-      const types = peek.runtime.events.listBySession(created[0]?.sessionId ?? '').map((e) => e.type);
+      const types = eventsOf(peek).filter(({ sessionId }) => sessionId === created[0]?.sessionId).map(({ type }) => type);
       const handoffAt = types.indexOf('handoff.created');
       expect(handoffAt).toBeGreaterThanOrEqual(0);
       expect(types).toContain('context.resolved');
@@ -831,8 +839,8 @@ describe('shutdown and crash behaviour', () => {
     const peek = openLocalAgentContext({ cwd: repo, env: { CONTEXT_HOME: home, CONTEXT_USER: 'peek' } });
     try {
       const id = peek.repo.repositoryId;
-      expect(peek.runtime.events.listByType(id, 'lease.released')).toHaveLength(1);
-      expect(peek.runtime.events.listByType(id, 'session.ended')).toHaveLength(1);
+      expect(eventsOf(peek, 'lease.released')).toHaveLength(1);
+      expect(eventsOf(peek, 'session.ended')).toHaveLength(1);
     } finally {
       peek.close();
     }
@@ -844,7 +852,7 @@ describe('shutdown and crash behaviour', () => {
     expect(() => {
       ctx.close();
     }).not.toThrow();
-    expect(ctx.runtime.isStarted).toBe(false);
+    expect(ctx.runtime.db.db.open).toBe(false);
   });
 
   it('closing one server does not disturb another', async () => {

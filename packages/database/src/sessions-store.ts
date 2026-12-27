@@ -220,19 +220,6 @@ export class SessionsStore {
     this.db.prepare("UPDATE sessions SET status = 'ended', ended_at = ? WHERE id = ? AND status != 'ended'").run(now, id);
   }
 
-  listByCapsule(capsuleId: string, status?: LocalSession['status']): LocalSession[] {
-    if (status !== undefined) {
-      const stmt = this.db.prepare<[string, string], SessionRow>(
-        'SELECT * FROM sessions WHERE capsule_id = ? AND status = ? ORDER BY started_at DESC',
-      );
-      return stmt.all(capsuleId, status).map(rowToSession);
-    }
-    const stmt = this.db.prepare<[string], SessionRow>(
-      'SELECT * FROM sessions WHERE capsule_id = ? ORDER BY started_at DESC',
-    );
-    return stmt.all(capsuleId).map(rowToSession);
-  }
-
   updateStatus(id: string, status: LocalSession['status']): LocalSession {
     const endedAt = status === 'ended' ? nowMs() : null;
 

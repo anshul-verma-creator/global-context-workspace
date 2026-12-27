@@ -1,7 +1,7 @@
 /**
  * Steno grammar definitions.
  *
- * Per spec §15 (Architecture): Canonical compact grammar after tokenizer benchmarks.
+ * Canonical compact grammar after tokenizer benchmarks.
  *
  * Key rules:
  * - Short lowercase labels for structure (task:, decision:, file:, etc.)
@@ -24,39 +24,6 @@
  */
 
 export const STENO_VERSION = 1 as const;
-
-export const StenoLabels = {
-  TASK: 'task',
-  INTENT: 'intent',
-  DECISION: 'decision',
-  CONSTRAINT: 'constraint',
-  ASSUMPTION: 'assumption',
-  DISCOVERY: 'discovery',
-  ERROR: 'error',
-  TEST_RESULT: 'test',
-  PLACEHOLDER: 'placeholder',
-  QUESTION: 'question',
-  HANDOFF: 'handoff',
-  OBSERVATION: 'obs',
-  STATE: 'state',
-  CODE_REF: 'code',
-
-  // Sub-fields
-  WHY: 'why',
-  NEXT: 'next',
-  DONE: 'done',
-  REMAINING: 'remaining',
-  BLOCKERS: 'blockers',
-  ISSUES: 'issues',
-  RESOURCE: 'file',
-  STATUS: 'status',
-  CONFLICTS: 'conflicts',
-  AGENT: 'agent',
-  SESSION: 'session',
-  CAPSULE: 'capsule',
-} as const;
-
-export type StenoLabel = (typeof StenoLabels)[keyof typeof StenoLabels];
 
 /**
  * A Steno document — the structured form before serialization.

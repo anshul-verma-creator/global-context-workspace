@@ -15,15 +15,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run",
-    "test:unit": "vitest run",
-    "test:watch": "vitest",
     "lint": "eslint src --max-warnings 6",
     "clean": "rm -rf dist *.tsbuildinfo"
   },
-  "dependencies": {
-    "@context-workspace/shared": "workspace:*"
-  },
+  "dependencies": {},
   "devDependencies": {
     "typescript": "^5.5.0",
     "vitest": "^2.0.0"

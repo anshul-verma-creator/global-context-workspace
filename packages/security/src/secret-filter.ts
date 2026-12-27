@@ -15,10 +15,9 @@ export type FilterResult =
   | { action: 'redact'; event: ContextEvent; redactions: string[] };
 
 /**
- * The secret filter runs before any event is transmitted to the cloud.
+ * The secret filter runs before any event is stored.
  *
- * Per spec §17 (Workflow): Capture → Known-secret detection → Block/redact → Local persistence → Cloud sync
- * Per spec §18 (Architecture): secret scanning before cloud transmission.
+ * Secret scanning before it is stored.
  *
  * Design decisions:
  * - We operate on the serialized payload string to catch secrets in any nested field.
@@ -34,7 +33,7 @@ export class SecretFilter {
   }
 
   /**
-   * Filter an event before cloud transmission.
+   * Filter an event before it is stored.
    * Returns the action to take and potentially a modified event.
    */
   filter(event: ContextEvent): FilterResult {
@@ -151,22 +150,4 @@ export class SecretFilter {
 
     return { action: 'allow', event };
   }
-}
-
-/**
- * Synchronously assert that an event passes the secret filter.
- * Throws SecretDetectedError if the event is blocked.
- */
-export function assertEventSafe(
-  event: ContextEvent,
-  filter: SecretFilter,
-): ContextEvent {
-  const result = filter.filter(event);
-  if (result.action === 'block') {
-    throw new SecretDetectedError(result.reason);
-  }
-  if (result.action === 'redact') {
-    return result.event;
-  }
-  return result.event;
 }

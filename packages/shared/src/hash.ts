@@ -9,17 +9,6 @@ export function sha256(data: Buffer | string): string {
 }
 
 /**
- * Compute SHA-256 of multiple pieces of data concatenated.
- */
-export function sha256Multi(...parts: (Buffer | string)[]): string {
-  const hash = createHash('sha256');
-  for (const part of parts) {
-    hash.update(part);
-  }
-  return hash.digest('hex');
-}
-
-/**
  * Compute a short content-based hash suitable for deduplication keys.
  * Uses the first 16 hex characters of SHA-256 (64 bits).
  */

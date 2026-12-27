@@ -1,7 +1,6 @@
 /**
  * Context Steno — compact serialization for AI context.
  *
- * Per spec §15/16 (Architecture and Technical Specification):
  * - Canonical storage is structured context, NOT Steno.
  * - Steno is a derived transport representation.
  * - Optimize tokens, not characters.
@@ -13,6 +12,4 @@
 
 export * from './grammar.js';
 export * from './serializer.js';
-export * from './parser.js';
-export * from './alias-dictionary.js';
 export * from './token-estimator.js';

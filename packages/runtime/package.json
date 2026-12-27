@@ -2,7 +2,7 @@
   "name": "@context-workspace/runtime",
   "version": "0.1.0",
   "private": true,
-  "description": "Local runtime — session lifecycle, event loop, outbox processor, and context assembly",
+  "description": "What the server, the hooks and the command share: sessions, files held, plans, unfinished work",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -28,11 +28,9 @@
     "@context-workspace/events": "workspace:*",
     "@context-workspace/security": "workspace:*",
     "@context-workspace/retrieval": "workspace:*",
-    "@context-workspace/context-compiler": "workspace:*",
-    "better-sqlite3": "^13.2.0"
+    "@context-workspace/context-compiler": "workspace:*"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^20.0.0",
     "typescript": "^5.5.0",
     "vitest": "^2.0.0"

@@ -2,10 +2,8 @@
   "name": "@context-workspace/mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "Model Context Protocol (MCP) Server for Global Context Workspace",
+  "description": "The server that gives the tools to each agent, over stdio",
   "type": "module",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "bin": {
     "context-mcp": "./dist/cli.js"
   },
@@ -13,9 +11,6 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src --max-warnings 143",
-    "start": "node dist/http.js",
-    "start:http": "node dist/http.js",
-    "start:stdio": "node dist/cli.js",
     "test": "vitest run",
     "clean": "rm -rf dist *.tsbuildinfo"
   },
@@ -25,13 +20,7 @@
     "@context-workspace/database": "workspace:*",
     "@context-workspace/runtime": "workspace:*",
     "@context-workspace/security": "workspace:*",
-    "@context-workspace/retrieval": "workspace:*",
-    "@context-workspace/context-compiler": "workspace:*",
-    "@context-workspace/steno": "workspace:*",
-    "fastify": "^5.0.0",
-    "@fastify/cors": "^10.0.0",
-    "postgres": "^3.4.0",
-    "ioredis": "^5.3.0"
+    "@context-workspace/context-compiler": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

@@ -21,7 +21,8 @@ await build({
   target: 'node22',
   external: Object.keys(dependencies),
   define: { 'process.env.CONTEXT_WORKSPACE_VERSION': JSON.stringify(version) },
-  legalComments: 'none',
+  // The licence of smol-toml asks for its notice.
+  legalComments: 'eof',
 });
 
 for (const file of ['live.css', 'live.html', 'live.js', 'viewport.js']) {

@@ -24,7 +24,7 @@ export function vscodeHooksFile(env: NodeJS.ProcessEnv, home: string): string {
  */
 function commands(cliPath: string, node: string, command: string): { powershell: string; bash: string } {
   return {
-    powershell: `node '${cliPath.replace(/'/g, "''")}' hook ${command}; exit 0`,
+    powershell: `${node === 'node' ? node : `& '${node.replace(/'/g, "''")}'`} '${cliPath.replace(/'/g, "''")}' hook ${command}; exit 0`,
     bash: `${forShell(node)} ${forShell(cliPath)} hook ${command}; exit 0`,
   };
 }

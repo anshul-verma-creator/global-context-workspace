@@ -12,7 +12,7 @@ Everything stays on your computer. Nothing is sent anywhere.
 
 ## Install
 
-You need [Node.js](https://nodejs.org) 22 or newer.
+You need [Node.js](https://nodejs.org) 22.14 or newer. On Linux, a system from about 2022 on (glibc 2.34, such as Ubuntu 22.04 or Debian 12).
 
 ```sh
 npm install -g context-workspace
@@ -39,15 +39,16 @@ context setup
 
 ```sh
 npm install -g context-workspace@latest
+context setup
 ```
 
-Restart your editors afterwards. To remove it, run `context setup --undo` first, then `npm uninstall -g context-workspace`. What your agents noted is in the folder `.context-runtime` in your user folder.
+Restart your editors afterwards. Run `context setup` again too after you changed the version of Node with a tool such as nvm or fnm. To remove it, run `context setup --undo` first, then `npm uninstall -g context-workspace`. What your agents noted is in the folder `.context-runtime` in your user folder.
 
 ## Good to know
 
 - An edit takes up to half a second longer, because it is checked first.
 - If anything is missing or broken, your editors work as if it were not there: an edit then goes ahead unchecked.
-- A file that a terminal command changes cannot be protected beforehand. It is reserved right afterwards, and the agent is told when another one holds it. This does not work in VS Code.
+- A file that a terminal command changes cannot be protected beforehand. In Claude Code, OpenCode and Antigravity it is reserved right afterwards, and the agent is told when another one holds it.
 - It keeps the first line of what you ask an agent, so that the others know what it is doing. Passwords and keys it recognises are taken out.
 
 More: [setup in detail](https://github.com/anshul-verma-creator/global-context-workspace/blob/main/docs/LOCAL_SETUP.md) · [problems and ideas](https://github.com/anshul-verma-creator/global-context-workspace/issues)

@@ -72,11 +72,11 @@ export function requireMainCheckout(cliPath: string, option: string): void {
   }
 }
 
-/** The same for a copy that `npx` made for one command. */
+/** The same for a copy that `npx` and its relatives made for one command. */
 export function requireLastingCopy(cliPath: string, command: string): void {
   requireMainCheckout(cliPath, command);
-  if (/[\\/]_npx[\\/]/.test(cliPath)) {
-    throw new Error(`npx keeps its copy only for a while, and your editors need one that stays. Run this instead:\n  npm install -g context-workspace\n  context ${command}`);
+  if (/[\\/](_npx|dlx|dlx-[^\\/]+|xfs-[^\\/]+|bunx-[^\\/]+)[\\/]/.test(cliPath)) {
+    throw new Error(`this copy is kept only for a while, and your editors need one that stays. Run this instead:\n  npm install -g context-workspace\n  context ${command}`);
   }
 }
 

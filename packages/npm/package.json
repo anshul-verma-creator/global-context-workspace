@@ -14,7 +14,7 @@
   "homepage": "https://github.com/anshul-verma-creator/global-context-workspace/tree/main/packages/npm#readme",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.14"
   },
   "bin": {
     "context": "dist/cli.js",

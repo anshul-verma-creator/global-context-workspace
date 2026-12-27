@@ -124,9 +124,21 @@ async function status(): Promise<void> {
 
 async function runSetup(options: string[]): Promise<void> {
   const { homedir } = await import('node:os');
+  if (options.length === 0) await requireStore();
   const { setup } = await import('./setup/setup.js');
   const place = { home: homedir(), env: process.env, platform: process.platform };
   process.stdout.write(setup({ options, cliPath: await ownPath(), place }));
+}
+
+/** The tools and the hooks fail quietly where the database does not run, so nobody should be connected there. */
+async function requireStore(): Promise<void> {
+  try {
+    const { LocalDb } = await import('@context-workspace/database');
+    new LocalDb({ dbPath: ':memory:' }).close();
+  } catch (err) {
+    const why = err instanceof Error ? err.message.split('\n')[0] : String(err);
+    throw new Error(`the database does not run here, so nothing was changed. It needs Node 22.14 or newer (this is ${process.versions.node}) and, on Linux, glibc 2.34 or newer, as in Ubuntu 22.04 or Debian 12: ${why ?? ''}`);
+  }
 }
 
 /** This file, as others can call it. */

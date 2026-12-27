@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { parse as parseToml } from 'smol-toml';
 import { readSettings } from '../install-hooks.js';
 import { isRecord } from '../hooks/input.js';
 import type { Json } from '../hooks/input.js';
@@ -17,8 +19,14 @@ function write(file: string, content: string): void {
   const target = fs.existsSync(file) ? fs.realpathSync(file) : file;
   const mode = fs.statSync(target, { throwIfNoEntry: false })?.mode;
   const next = `${target}.${String(process.pid)}.tmp`;
-  fs.writeFileSync(next, content, mode !== undefined ? { mode } : {});
-  fs.renameSync(next, target);
+  try {
+    fs.writeFileSync(next, content, mode !== undefined ? { mode } : {});
+    fs.renameSync(next, target);
+  } catch (err) {
+    // It may hold what the user keeps private.
+    fs.rmSync(next, { force: true });
+    throw new Error(`${file} cannot be changed, it may be write-protected: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /** Lets another function change a file, and keeps a copy when it did. */
@@ -50,21 +58,91 @@ export function changeEntry(file: string, part: string, name: string, change: (b
   return true;
 }
 
-/** The same for a table of a TOML file, with everything below it. The rest of the file stays as it is, to the letter. */
-export function changeTable(file: string, table: string, content: string | undefined): boolean {
-  const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-  const newline = before.includes('\r\n') ? '\r\n' : '\n';
-  const kept: string[] = [];
-  let isOurs = false;
-  for (const line of before.split(/\r?\n/)) {
-    const header = /^\s*\[\[?\s*([^\]]+?)\s*\]/.exec(line)?.[1]?.replace(/["']/g, '');
-    if (header !== undefined) isOurs = header === table || header.startsWith(`${table}.`);
-    if (!isOurs) kept.push(line);
+const HEADER = /^\s*\[\[?\s*([^\]]+?)\s*\]/;
+
+/** The lines of the table with this name, without the comments that belong to the next one, or undefined. */
+function linesOf(lines: string[], isTable: (name: string) => boolean): { from: number; to: number } | undefined {
+  const nameAt = (line: string): string | undefined => HEADER.exec(line)?.[1]?.replace(/["']/g, '');
+  const from = lines.findIndex((line) => isTable(nameAt(line) ?? ''));
+  if (from === -1) return undefined;
+  let to = lines.findIndex((line, i) => i > from && nameAt(line) !== undefined);
+  if (to === -1) return { from, to: lines.length };
+  while (to > from + 1 && /^\s*(#.*)?$/.test(lines[to - 1] ?? '')) to -= 1;
+  return { from, to };
+}
+
+function readToml(file: string, content: string): Json {
+  try {
+    return parseToml(content);
+  } catch (err) {
+    throw new Error(`${file} is not valid TOML, so it was left alone: ${String(err).split('\n')[0] ?? ''}`);
   }
-  const rest = kept.join(newline).trimEnd();
-  const parts = [...(rest !== '' ? [rest] : []), ...(content !== undefined ? [`[${table}]${newline}${content.split('\n').join(newline)}`] : [])];
-  const after = parts.length > 0 ? `${parts.join(newline + newline)}${newline}` : '';
-  if (after === before || (content === undefined && kept.join(newline) === before)) return false;
+}
+
+/** With these values in the lines of a table: each takes the place of the old one, or comes right below the header. */
+function withValues(lines: string[], values: Record<string, unknown>): string[] {
+  const [header = '', ...rest] = lines;
+  for (const key of Object.keys(values)) {
+    const from = rest.findIndex((line) => new RegExp(`^\\s*${key}\\s*=`).test(line));
+    if (from === -1) continue;
+    let to = from + 1;
+    // A list may go on over several lines.
+    while (to < rest.length && !isComplete(rest.slice(from, to).join('\n'))) to += 1;
+    rest.splice(from, to - from);
+  }
+  return [header, ...Object.entries(values).map(([key, value]) => `${key} = ${JSON.stringify(value)}`), ...rest];
+}
+
+function isComplete(toml: string): boolean {
+  try {
+    parseToml(toml);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The same for one server in a TOML file. Only our lines change; what the user added to our entry stays until it is
+ * removed. The result is read again: when it is not exactly what was wanted, the file is left alone.
+ */
+export function changeTomlEntry(file: string, part: string, name: string, values: Record<string, unknown> | undefined): boolean {
+  const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const settings = readToml(file, before);
+  const entries = isRecord(settings[part]) ? settings[part] : {};
+  const entry = isRecord(entries[name]) ? entries[name] : undefined;
+  const wanted = values === undefined ? undefined : { ...entry, ...values };
+  if (JSON.stringify(entry) === JSON.stringify(wanted)) return false;
+
+  const newline = before.includes('\r\n') ? '\r\n' : '\n';
+  const lines = before.split(/\r?\n/);
+  const table = `${part}.${name}`;
+  if (values !== undefined) {
+    const ours = linesOf(lines, (other) => other === table);
+    if (ours !== undefined) lines.splice(ours.from, ours.to - ours.from, ...withValues(lines.slice(ours.from, ours.to), values));
+    else {
+      while (lines.at(-1)?.trim() === '') lines.pop();
+      lines.push(...(lines.length > 0 ? [''] : []), ...withValues([`[${table}]`], values), '');
+    }
+  } else {
+    const isOurs = (other: string): boolean => other === table || other.startsWith(`${table}.`);
+    for (let ours = linesOf(lines, isOurs); ours !== undefined; ours = linesOf(lines, isOurs)) {
+      const isLast = ours.to === lines.length;
+      lines.splice(ours.from, ours.to - ours.from);
+      // The empty line that came with it.
+      if (lines[ours.from - 1]?.trim() === '') lines.splice(ours.from - 1, 1);
+      if (isLast) lines.push('');
+    }
+  }
+  const after = lines.join(newline);
+
+  const others = Object.fromEntries(Object.entries(entries).filter(([key]) => key !== name));
+  const expected = { ...settings, [part]: wanted === undefined ? others : { ...entries, [name]: wanted } };
+  const isEmpty = (value: unknown): boolean => isRecord(value) && Object.keys(value).length === 0;
+  const plain = (value: Json): Json => JSON.parse(JSON.stringify(isEmpty(value[part]) ? { ...value, [part]: undefined } : value)) as Json;
+  if (!isComplete(after) || !isDeepStrictEqual(plain(readToml(file, after)), plain(expected))) {
+    throw new Error(`${file} has our entry in a form this command does not know, so it was left alone`);
+  }
   keepCopy(file);
   write(file, after);
   return true;

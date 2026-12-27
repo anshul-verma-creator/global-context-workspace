@@ -16,7 +16,8 @@ export function antigravityHooksFile(home: string): string {
 
 /** Antigravity runs it with cmd.exe on Windows and with sh elsewhere. */
 export function hookCommand(cliPath: string, node = 'node', platform: NodeJS.Platform = process.platform): string {
-  if (platform === 'win32') return `node "${cliPath}" hook antigravity`;
+  // cmd.exe takes the first quote away from a line that starts with one.
+  if (platform === 'win32') return `${node === 'node' ? node : `call "${node}"`} "${cliPath}" hook antigravity`;
   return `${forShell(node)} ${forShell(cliPath)} hook antigravity`;
 }
 

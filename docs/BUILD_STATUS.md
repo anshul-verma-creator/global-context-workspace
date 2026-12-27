@@ -194,13 +194,17 @@ Tests: 93 in `apps/cli`, 64 in `packages/database`, 194 in `packages/runtime`, 1
 
 ### 2026-12-27, one package for npm
 
-`packages/npm` holds the package `context-workspace`: the command, the server, the plugin of OpenCode and the page of the live view, bundled into 106 kB, with `better-sqlite3` as its only dependency. `context setup` enters the server and the hooks for every editor it finds and keeps a copy of each settings file; `context setup --undo` takes them out again (`apps/cli/src/setup`). It has not been published.
+`packages/npm` holds the package `context-workspace`: the command, the server, the plugin of OpenCode and the page of the live view, bundled into 116 kB, with `better-sqlite3` as its only dependency. `context setup` enters the server and the hooks for every editor it finds and keeps a copy of each settings file; `context setup --undo` takes them out again (`apps/cli/src/setup`). It has not been published.
 
-`better-sqlite3` went from 11.10 to 13.2: the old one has ready-made builds for no Node newer than 22 and runs a script when it is installed, the new one brings one build for each system that fits every Node from 22 on, and needs no script.
+`better-sqlite3` went from 11.10 to 13.2: the old one has ready-made builds for no Node newer than 22 and runs a script when it is installed, the new one brings one build for each system that fits every Node from 22.14 on, and needs no script.
 
 `packages/npm/smoke.mjs` installs the packed file with `npm install --global` below a temporary folder, runs `setup` with settings of its own, starts the server and a hook by exactly what was entered, opens the live view, and undoes everything. CI runs it on Ubuntu with Node 22 and 26, and on Windows and macOS with Node 24. Not tried: an editor on macOS or Linux.
 
-Tests: 7 more in `apps/cli` (99 passed, 1 skipped on Windows), every other count unchanged. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0.
+Two reviews found twelve faults, all corrected, among them: setting up again took away what a user had added to the entry for Codex; undoing left the hooks when the other file could not be read; and nobody was told on a system where the database does not run. `setup` now tries the database first, and reads a TOML file again after each change.
+
+Setting up and undoing on a copy of nine real settings files changed nothing but our own entries.
+
+Tests: 13 more in `apps/cli` (104 passed, 2 skipped on Windows), every other count unchanged. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0.
 
 ### 2026-12-22, with the edit hook
 

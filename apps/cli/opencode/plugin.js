@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 
 const CLI = '__CLI__';
+const NODE = '__NODE__';
 const PATIENCE_MS = 10_000;
 /** How often the model is told what others did. Each time takes about a third of a second. */
 const NEWS_MS = 15_000;
@@ -18,7 +19,7 @@ const EDITS = ['apply_patch', 'edit', 'multiedit', 'patch', 'write'];
 function ask(question) {
   return new Promise((resolve) => {
     let out = '';
-    const child = spawn('node', [CLI, 'hook', 'opencode'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    const child = spawn(NODE, [CLI, 'hook', 'opencode'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     const timer = setTimeout(() => {
       child.kill();
       resolve({});

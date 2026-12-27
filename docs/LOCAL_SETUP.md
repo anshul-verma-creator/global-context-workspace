@@ -8,6 +8,15 @@ Agents call the tools themselves; nothing captures their work passively yet (roa
 
 Nothing leaves your machine. This server does not talk to the cloud server.
 
+## The short way
+
+```sh
+npm install -g context-workspace
+context setup
+```
+
+This connects Claude Code, VS Code, Cursor, Codex, OpenCode and Antigravity, whichever are on this computer, with the server and the hooks described below. `context setup --undo` takes it back. See [the readme of the package](../packages/npm/README.md). The rest of this page is for a copy built from this repository, and explains what the parts do. `node apps/cli/dist/cli.js setup` does the same with such a copy.
+
 ## Prerequisites
 
 - Node.js 22 or newer

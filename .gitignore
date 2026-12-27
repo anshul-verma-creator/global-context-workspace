@@ -11,3 +11,9 @@ coverage/
 *.db-wal
 *.chunk
 logs/
+
+# Made by packages/npm/build.mjs
+packages/npm/LICENSE
+packages/npm/opencode/
+packages/npm/web/
+*.tgz

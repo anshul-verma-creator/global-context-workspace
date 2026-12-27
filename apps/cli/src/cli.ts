@@ -10,8 +10,12 @@ process.env['LOG_LEVEL'] ??= 'error';
 
 const USAGE = `Usage: context <command>
 
-  status                     agents, leases and intents in this repository
+  setup [--undo]             connect every editor on this computer, or take that back
   live [--port <number>]     show every project agents work in, live, in a browser
+  status                     agents, leases and intents in this repository
+  version                    print the version
+
+For a single editor, and for what the editors run themselves:
   install-hooks [--local | --user | --vscode | --opencode | --antigravity]
                              make Claude Code check every edit in this repository, and give
                              every new session its shared context;
@@ -118,6 +122,31 @@ async function status(): Promise<void> {
   process.stdout.write(statusText({ cwd: process.cwd(), env: process.env, now: Date.now() }));
 }
 
+async function runSetup(options: string[]): Promise<void> {
+  const { homedir } = await import('node:os');
+  if (options.length === 0) await requireStore();
+  const { setup } = await import('./setup/setup.js');
+  const place = { home: homedir(), env: process.env, platform: process.platform };
+  process.stdout.write(setup({ options, cliPath: await ownPath(), place }));
+}
+
+/** The tools and the hooks fail quietly where the database does not run, so nobody should be connected there. */
+async function requireStore(): Promise<void> {
+  try {
+    const { LocalDb } = await import('@context-workspace/database');
+    new LocalDb({ dbPath: ':memory:' }).close();
+  } catch (err) {
+    const why = err instanceof Error ? err.message.split('\n')[0] : String(err);
+    throw new Error(`the database does not run here, so nothing was changed. It needs Node 22.14 or newer (this is ${process.versions.node}) and, on Linux, glibc 2.34 or newer, as in Ubuntu 22.04 or Debian 12: ${why ?? ''}`);
+  }
+}
+
+/** This file, as others can call it. */
+async function ownPath(): Promise<string> {
+  const { fileURLToPath } = await import('node:url');
+  return fileURLToPath(import.meta.url).replace(/\\/g, '/');
+}
+
 async function live(options: string[]): Promise<void> {
   const { LIVE_PORT, startLiveServer } = await import('./live/server.js');
   const [option, value, ...rest] = options;
@@ -131,10 +160,9 @@ async function live(options: string[]): Promise<void> {
 
 async function install(options: string[]): Promise<void> {
   const { homedir } = await import('node:os');
-  const { fileURLToPath } = await import('node:url');
   const { resolveRepoIdentity } = await import('@context-workspace/runtime');
   const { hookSettingsFile, installHooks, requireMainCheckout } = await import('./install-hooks.js');
-  const cliPath = fileURLToPath(import.meta.url).replace(/\\/g, '/');
+  const cliPath = await ownPath();
   if (options.length === 1 && options[0] === '--vscode') {
     const { installVscodeHooks, vscodeHooksFile } = await import('./install-vscode-hooks.js');
     requireMainCheckout(cliPath, '--vscode');
@@ -174,6 +202,19 @@ async function main(args: string[]): Promise<void> {
       else if (args[1] === 'opencode') await opencodeHook();
       else if (args[1] === 'antigravity') await antigravityHook();
       else await hook(args[1]);
+      return;
+    case 'setup':
+      await runSetup(args.slice(1));
+      return;
+    case 'version':
+    case '--version':
+    case '-v':
+      process.stdout.write(`${process.env['CONTEXT_WORKSPACE_VERSION'] ?? 'from the repository'}\n`);
+      return;
+    case 'help':
+    case '--help':
+    case '-h':
+      process.stdout.write(USAGE);
       return;
     case 'status':
       await status();

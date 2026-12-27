@@ -20,7 +20,8 @@
     "@context-workspace/retrieval": "workspace:*",
     "@context-workspace/runtime": "workspace:*",
     "@context-workspace/shared": "workspace:*",
-    "@context-workspace/steno": "workspace:*"
+    "@context-workspace/steno": "workspace:*",
+    "smol-toml": "^1.9.1"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

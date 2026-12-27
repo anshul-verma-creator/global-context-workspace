@@ -34,10 +34,15 @@ function isOurs(handler: unknown, hookCommand: string): boolean {
   const [script, command, event] = handler['args'] as unknown[];
   return (
     typeof script === 'string' &&
-    script.replace(/\\/g, '/').endsWith('/apps/cli/dist/cli.js') &&
+    /\/(apps\/cli|context-workspace)\/dist\/cli\.js$/.test(script.replace(/\\/g, '/')) &&
     command === 'hook' &&
     event === hookCommand
   );
+}
+
+/** One word for `sh`, whatever is in it. */
+export function forShell(text: string): string {
+  return /^[\w./-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`;
 }
 
 export function readSettings(file: string): Json {
@@ -64,6 +69,14 @@ function isInLinkedWorktree(cliPath: string): boolean {
 export function requireMainCheckout(cliPath: string, option: string): void {
   if (isInLinkedWorktree(cliPath)) {
     throw new Error(`${cliPath} is in a git worktree, which may be removed; run ${option} from the main checkout`);
+  }
+}
+
+/** The same for a copy that `npx` and its relatives made for one command. */
+export function requireLastingCopy(cliPath: string, command: string): void {
+  requireMainCheckout(cliPath, command);
+  if (/[\\/](_npx|dlx|dlx-[^\\/]+|xfs-[^\\/]+|bunx-[^\\/]+)[\\/]/.test(cliPath)) {
+    throw new Error(`this copy is kept only for a while, and your editors need one that stays. Run this instead:\n  npm install -g context-workspace\n  context ${command}`);
   }
 }
 
@@ -105,8 +118,8 @@ function withOurs(groups: unknown[], ours: Json, hookCommand: string): unknown[]
  * Adds our hooks to a Claude Code settings file, or brings an earlier install up to date. Throws
  * rather than guess at a file it cannot read.
  */
-export function installHooks(input: { file: string; cliPath: string }): InstallResult {
-  const { file, cliPath } = input;
+export function installHooks(input: { file: string; cliPath: string; node?: string }): InstallResult {
+  const { file, cliPath, node = 'node' } = input;
   const settings = readSettings(file);
   const hooks = settings['hooks'] ?? {};
   const unknownShape = `${file} has hooks in a form this command does not know, so it was left alone`;
@@ -120,7 +133,7 @@ export function installHooks(input: { file: string; cliPath: string }): InstallR
     installedBefore ||= groups.some((group) => handlersOf(group).some((handler) => isOurs(handler, command)));
     const ours = {
       ...(matcher !== undefined ? { matcher } : {}),
-      hooks: [{ type: 'command', command: 'node', args: [cliPath, 'hook', command], timeout: TIMEOUT_S, ...run }],
+      hooks: [{ type: 'command', command: node, args: [cliPath, 'hook', command], timeout: TIMEOUT_S, ...run }],
     };
     const next = withOurs(groups, ours, command);
     if (next !== undefined) changed[event] = next;
@@ -130,4 +143,27 @@ export function installHooks(input: { file: string; cliPath: string }): InstallR
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify({ ...settings, hooks: { ...hooks, ...changed } }, null, 2)}\n`);
   return { file, outcome: installedBefore ? 'updated' : 'added' };
+}
+
+/** Takes our hooks out again and leaves those of others. False when there were none. */
+export function removeHooks(file: string): boolean {
+  const settings = readSettings(file);
+  const { hooks } = settings;
+  if (!isRecord(hooks)) return false;
+  const isAnyOfOurs = (handler: unknown): boolean => HOOKS.some(({ command }) => isOurs(handler, command));
+  const kept = Object.fromEntries(
+    Object.entries(hooks).flatMap(([event, groups]) => {
+      if (!Array.isArray(groups)) return [[event, groups] as const];
+      const others = (groups as unknown[]).flatMap((group) => {
+        const handlers = handlersOf(group).filter((handler) => !isAnyOfOurs(handler));
+        if (!isRecord(group) || handlers.length === handlersOf(group).length) return [group];
+        return handlers.length === 0 ? [] : [{ ...group, hooks: handlers }];
+      });
+      return others.length > 0 || groups.length === 0 ? [[event, others] as const] : [];
+    }),
+  );
+  if (JSON.stringify(kept) === JSON.stringify(hooks)) return false;
+  const others = Object.fromEntries(Object.entries(settings).filter(([key]) => key !== 'hooks'));
+  fs.writeFileSync(file, `${JSON.stringify(Object.keys(kept).length > 0 ? { ...settings, hooks: kept } : others, null, 2)}\n`);
+  return true;
 }

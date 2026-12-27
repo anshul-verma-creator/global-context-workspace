@@ -44,6 +44,8 @@ describe('installAntigravityHooks', () => {
   it('writes a command that the shell understands, whatever the path', () => {
     const cliPath = path.join(home, 'cli.js').replace(/\\/g, '/');
     fs.writeFileSync(cliPath, "process.stdin.on('data', (d) => process.stdout.write(process.argv.slice(2).join(' ') + d))");
-    expect(spawnSync(hookCommand(cliPath), { shell: true, input: '{"a":1}', encoding: 'utf8' })).toMatchObject({ status: 0, stdout: 'hook antigravity{"a":1}' });
+    for (const node of ['node', process.execPath.replace(/\\/g, '/')]) {
+      expect(spawnSync(hookCommand(cliPath, node), { shell: true, input: '{"a":1}', encoding: 'utf8' })).toMatchObject({ status: 0, stdout: 'hook antigravity{"a":1}' });
+    }
   });
 });

@@ -8,7 +8,9 @@
  * This is required for compatibility with all MCP clients (Claude Desktop, Cursor,
  * VS Code extensions, Antigravity IDE, etc.) that read MCP messages from stdout.
  */
+import fs from 'node:fs';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { isProjectFolder } from '@context-workspace/runtime';
 import { LocalMcpServer } from './local-mcp-server.js';
 import { openLocalAgentContext } from './local-agent-context.js';
@@ -81,12 +83,17 @@ function main(): void {
   });
 }
 
-// Only run main if executed directly
-if (
-  process.argv[1] &&
-  (process.argv[1].replace(/\\/g, '/').endsWith('apps/mcp/src/cli.ts') ||
-   process.argv[1].replace(/\\/g, '/').endsWith('apps/mcp/dist/cli.js'))
-) {
+/** Whether Node was started with this file, whatever folder or link it was called through. */
+function isStarted(): boolean {
+  const [, script] = process.argv;
+  try {
+    return script !== undefined && fs.realpathSync(script) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isStarted()) {
   try {
     main();
   } catch (err) {

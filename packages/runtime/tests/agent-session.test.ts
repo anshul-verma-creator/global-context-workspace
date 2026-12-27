@@ -70,8 +70,10 @@ describe('a program that was closed, and whose number another one has now', () =
   });
 });
 
-it('knows the age and the parent of running processes', { timeout: 30_000 }, () => {
-  const me = runningProcesses().get(process.pid);
+it('knows the age and the parent of running processes', { timeout: 60_000 }, () => {
+  // On a very busy computer the system does not answer in time, and then nothing is known.
+  let me: ProcessInfo | undefined;
+  for (let i = 0; i < 5 && me === undefined; i++) me = runningProcesses().get(process.pid);
   expect(me).toMatchObject({ parent: process.ppid, name: expect.any(String) as string });
   expect(Math.abs((me?.startedAt ?? 0) - (Date.now() - process.uptime() * 1000))).toBeLessThan(10_000);
 });

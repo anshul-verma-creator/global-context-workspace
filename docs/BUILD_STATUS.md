@@ -204,7 +204,9 @@ Two reviews found twelve faults, all corrected, among them: setting up again too
 
 Setting up and undoing on a copy of nine real settings files changed nothing but our own entries.
 
-Tests: 13 more in `apps/cli` (104 passed, 2 skipped on Windows), every other count unchanged. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0.
+GitHub then showed that agents which start at the same moment in a project without a store could fail with "database is locked": SQLite does not wait when several switch a new file to WAL. With five at once it was 2 of 125 starts before, and 52 of 125 with the new `better-sqlite3`. Whoever comes second now tries again (`packages/database/src/local-db.ts`): 320 of 320 with eight at once.
+
+Tests: 13 more in `apps/cli` (104 passed, 2 skipped on Windows) and 1 more in `packages/e2e-tests` (140 passed, 13 skipped), every other count unchanged. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0.
 
 ### 2026-12-22, with the edit hook
 

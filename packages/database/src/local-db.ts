@@ -16,6 +16,9 @@ export interface LocalDbOptions {
   verbose?: boolean;
 }
 
+/** How long opening a new store may take while others open it too. */
+const SWITCH_MS = 10_000;
+
 /**
  * The local SQLite database instance.
  *
@@ -52,16 +55,32 @@ export class LocalDb {
   }
 
   private _configure(): void {
-    // WAL mode — required by spec for better concurrent read performance
-    this.db.pragma('journal_mode = WAL');
+    // First, so that every step below waits for others instead of failing.
+    this.db.pragma('busy_timeout = 5000');
+    this.useWal();
     // Synchronous NORMAL is safe with WAL and faster than FULL
     this.db.pragma('synchronous = NORMAL');
     // Foreign keys enforcement
     this.db.pragma('foreign_keys = ON');
     // Memory-mapped I/O for performance (64MB)
     this.db.pragma('mmap_size = 67108864');
-    // Busy timeout to handle concurrent access
-    this.db.pragma('busy_timeout = 5000');
+  }
+
+  /**
+   * WAL mode, required by spec for better concurrent read performance. Only the first one who opens a new store has to
+   * switch it on. SQLite does not wait when several try at the same moment, so whoever comes second tries again.
+   */
+  private useWal(): void {
+    const until = Date.now() + SWITCH_MS;
+    for (;;) {
+      try {
+        this.db.pragma('journal_mode = WAL');
+        return;
+      } catch (err) {
+        if ((err as { code?: unknown }).code !== 'SQLITE_BUSY' || Date.now() > until) throw err;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 + Math.random() * 40);
+      }
+    }
   }
 
   /**

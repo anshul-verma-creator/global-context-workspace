@@ -5,6 +5,7 @@ import {
   PlaceholderManager,
   describeOthers,
   describeUnfinished,
+  endReplaced,
   identityFromSession,
   isAbandoned,
   isGone,
@@ -440,6 +441,7 @@ function leftByOthers(ctx: LocalAgentContext, now: number): Unfinished {
 /** Who else is at work, on what, what was left midway, and how to work with them. */
 function atWork(ctx: LocalAgentContext, task: string | undefined, tokenBudget: number, now: number): string {
   const { repositoryId, rootPath } = ctx.repo;
+  endReplaced(ctx.runtime, repositoryId, now);
   const others = describeOthers(ctx.runtime, { repositoryId, mine: [ctx.identity.sessionId], folder: rootPath, now });
   // Half of the budget, at about four characters for a token.
   const found = leftByOthers(ctx, now);

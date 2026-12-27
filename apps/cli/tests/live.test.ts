@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -10,6 +9,9 @@ import { liveState } from '../src/live/live-state.js';
 import { ProjectWatcher } from '../src/live/projects.js';
 import { startLiveServer } from '../src/live/server.js';
 import type { LiveServer } from '../src/live/server.js';
+
+/** No process ever has this number. That of one that has just ended is soon given to another. */
+const NOBODY = 2_000_000_000;
 
 let tmp: string;
 let root: string;
@@ -49,7 +51,7 @@ describe('liveState', () => {
     const store = openRepoStore({ cwd: root, env });
     const alice = agent(store, 'alice', process.pid);
     const bob = agent(store, 'bob', process.pid);
-    const gone = agent(store, 'gone', spawnSync(process.execPath, ['-e', '0']).pid);
+    const gone = agent(store, 'gone', NOBODY);
     lease(store, alice.identity, 'src/a.ts', now);
     lease(store, gone.identity, 'src/left.ts', now);
     bob.writer.write('intent.declared', { kind: 'intent.declared', description: 'tidy up', resources: ['src'] });
@@ -151,7 +153,7 @@ describe('liveState', () => {
 
   it('leaves out an agent that is gone and holds nothing', () => {
     const store = openRepoStore({ cwd: root, env });
-    agent(store, 'gone', spawnSync(process.execPath, ['-e', '0']).pid);
+    agent(store, 'gone', NOBODY);
     const state = liveState({ repositoryId: store.repo.repositoryId, runtime: store.runtime }, Date.now());
     store.runtime.db.close();
     expect(state).toEqual({ agents: [], work: [] });

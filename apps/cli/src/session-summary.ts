@@ -1,6 +1,7 @@
 import {
   describeOthers,
   describeUnfinished,
+  endReplaced,
   identityFromSession,
   isAbandoned,
   noteToldOfStops,
@@ -115,6 +116,7 @@ function opening(store: RepoStore, me: ClientProcess, now: number): string[] {
 
 async function summarise(store: RepoStore, me: ClientProcess, now: number): Promise<string> {
   const { repo, runtime } = store;
+  endReplaced(runtime, repo.repositoryId, now);
   const mine = mySessions(store, me).map((session) => session.id);
   const at = { repositoryId: repo.repositoryId, mine, folder: repo.rootPath, now };
   const intro = opening(store, me, now);

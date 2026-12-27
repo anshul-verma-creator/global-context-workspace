@@ -186,9 +186,11 @@ Three reviews found twelve faults, all corrected with tests, among them: three u
 
 One more weakness showed while many tests ran at the same time: when git took more than three seconds, a folder counted as another project, and an edit went unchecked. Git now has ten.
 
+Another showed on GitHub: Windows soon gives the number of a closed program to a new one, so a closed Antigravity could look as if it still ran, in about four of a hundred cases on a computer with 400 programs. When somebody asks what is unfinished, a program that started after the last sign of life no longer counts as that Antigravity (`endReplaced` in `packages/runtime/src/agent-session.ts`).
+
 An edit in the shop application takes 0.4 to 0.5 seconds with the hook of Antigravity, a message 2.3 seconds, of which one goes into finding the program on Windows. The other hooks take as long as before.
 
-Tests: 93 in `apps/cli`, 64 in `packages/database`, 189 in `packages/runtime`, 140 passed and 4 skipped in `apps/mcp`, 139 passed and 13 skipped in `packages/e2e-tests`, every other count unchanged, so 834 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. `packages/e2e-tests` was run after the others, in three parts side by side and its speed benchmarks alone. Windows only, normal `TEMP`.
+Tests: 93 in `apps/cli`, 64 in `packages/database`, 194 in `packages/runtime`, 140 passed and 4 skipped in `apps/mcp`, 139 passed and 13 skipped in `packages/e2e-tests`, every other count unchanged, so 839 passed, 17 skipped. `pnpm build`, `pnpm -r typecheck` and `pnpm -r lint` exit 0. `packages/e2e-tests` was run after the others, in three parts side by side and its speed benchmarks alone. Windows only, normal `TEMP`.
 
 ### 2026-12-22, with the edit hook
 

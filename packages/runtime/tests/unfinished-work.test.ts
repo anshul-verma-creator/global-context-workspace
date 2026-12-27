@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +12,7 @@ import {
   isGone,
   objectNews,
   openRepoStore,
+  processName,
   sessionsOfWork,
   stopAtUnfinished,
   stopNews,
@@ -21,6 +22,8 @@ import {
 import type { RepoStore, Unfinished, UnfinishedWork } from '../src/index.js';
 
 const DAY = 24 * 3_600_000;
+/** No process ever has this number. That of one that has just ended is soon given to another. */
+const NOBODY = 2_000_000_000;
 /** A busy computer may take longer for a git command than an agent is made to wait. */
 const PATIENCE_MS = 20_000;
 
@@ -28,8 +31,6 @@ let tmp: string;
 /** The newcomer's checkout. */
 let shop: string;
 let store: RepoStore;
-/** A process that has ended. */
-let gonePid: number;
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -99,7 +100,7 @@ function hold(sessionId: string, resource: string, now = Date.now()): void {
 
 /** Killed: its server is gone, and nothing was written down about that. */
 function stop(...ids: string[]): void {
-  const server = `${thisProcess().slice(0, -String(process.pid).length)}${String(gonePid)}`;
+  const server = processName(NOBODY);
   for (const id of ids) store.runtime.db.db.prepare('UPDATE sessions SET server_process = ? WHERE id = ?').run(server, id);
 }
 
@@ -128,7 +129,6 @@ function left(over: Partial<Parameters<typeof unfinishedWork>[1]> = {}): string[
 }
 
 beforeEach(() => {
-  gonePid = spawnSync(process.execPath, ['-e', '0']).pid;
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-left-'));
   fs.mkdirSync(path.join(tmp, 'shop'));
   shop = fs.realpathSync.native(path.join(tmp, 'shop'));

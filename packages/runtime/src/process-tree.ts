@@ -4,23 +4,37 @@ export interface ProcessInfo {
   pid: number;
   parent: number;
   name: string;
+  /** Undefined when the system does not say. */
+  startedAt?: number;
 }
 
 const WINDOWS_QUERY =
-  'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }';
+  'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CreationDate | ForEach-Object { ' +
+  '$age = if ($_.CreationDate) { [long]((Get-Date) - $_.CreationDate).TotalSeconds } else { "-" }; "$($_.ProcessId) $($_.ParentProcessId) $age $($_.Name)" }';
+
+/** In seconds, from a number of them or the form of `ps`: [[days-]hours:]minutes:seconds. */
+function ageOf(text: string): number | undefined {
+  if (/^\d+$/.test(text)) return Number(text);
+  const [, days = '0', hours = '0', minutes, seconds] = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(text) ?? [];
+  return minutes === undefined ? undefined : ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
+}
 
 /** Every running process by its number. Takes about a second on Windows. Empty when the system does not say. */
-function runningProcesses(): Map<number, ProcessInfo> {
+export function runningProcesses(): Map<number, ProcessInfo> {
   const [program, args] =
     process.platform === 'win32'
       ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_QUERY]]
-      : ['ps', ['-A', '-o', 'pid=,ppid=,comm=']];
+      : ['ps', ['-A', '-o', 'pid=,ppid=,etime=,comm=']];
   try {
     const out = execFileSync(program, args, { encoding: 'utf8', timeout: 8000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const now = Date.now();
     return new Map(
       out.split('\n').flatMap((line) => {
-        const [, pid, parent, name] = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line) ?? [];
-        return name === undefined ? [] : [[Number(pid), { pid: Number(pid), parent: Number(parent), name }] as const];
+        const [, pid, parent, age = '', name] = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line) ?? [];
+        if (name === undefined) return [];
+        const seconds = ageOf(age);
+        const info = { pid: Number(pid), parent: Number(parent), name, ...(seconds !== undefined ? { startedAt: now - seconds * 1000 } : {}) };
+        return [[info.pid, info] as const];
       }),
     );
   } catch {

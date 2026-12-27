@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ContextWriter, identityFromSession, openRepoStore } from '@context-workspace/runtime';
 import { statusText } from '../src/status.js';
+
+/** No process ever has this number. That of one that has just ended is soon given to another. */
+const NOBODY = 2_000_000_000;
 
 let tmp: string;
 let env: NodeJS.ProcessEnv;
@@ -34,7 +36,7 @@ describe('context status', () => {
         runtime.rawSessions.create({ capsuleId: capsule.id, userId: user, deviceId: 'd', agentId: `claude-code:${user}@d`, hostPid }),
       );
     const alice = session('alice', process.pid);
-    const gone = session('gone', spawnSync(process.execPath, ['-e', '0']).pid);
+    const gone = session('gone', NOBODY);
     const lease = { repositoryId: repo.repositoryId, agentId: alice.agentId, holderLabel: alice.label, sessionId: alice.sessionId, ttlMs: 60_000, now };
     runtime.leases.acquire({ ...lease, resource: 'src/asked.ts' }, () => []);
     runtime.leases.acquire({ ...lease, resource: 'src/edited.ts', source: 'hook' }, () => []);

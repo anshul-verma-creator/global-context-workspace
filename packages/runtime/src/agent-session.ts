@@ -3,9 +3,11 @@ import { identityFromSession, nativeSessionId, resolveAgentIdentity } from './ag
 import type { AgentIdentity } from './agent-identity.js';
 import { isGone } from './agents-at-work.js';
 import { ContextWriter } from './context-writer.js';
-import { relativeOf } from './process-tree.js';
+import { relativeOf, runningProcesses } from './process-tree.js';
 import type { RepoStore } from './repo-store.js';
+import type { ContextRuntime } from './runtime.js';
 import { processName, thisProcess } from './server-process.js';
+import { lastSeen } from './unfinished-work.js';
 
 function nonEmpty(value: string | undefined): string | undefined {
   return value !== undefined && value !== '' ? value : undefined;
@@ -33,6 +35,34 @@ interface Client {
  */
 export function isOfProgram(session: LocalSession): boolean {
   return identityFromSession(session).agentKind === ANTIGRAVITY;
+}
+
+/** An agent that gave a sign a moment ago is there. */
+const SILENCE_MS = 2 * 60_000;
+const CHECK_AGAIN_MS = 10 * 60_000;
+/** The system tells how old a process is in whole seconds. */
+const SLACK_MS = 5000;
+
+/**
+ * Ends the sessions of programs whose number another one has now: Windows gives the number of a closed program to the
+ * next one soon. Whatever started after the last sign of life is not that program. For questions that may take a second.
+ */
+export function endReplaced({ rawSessions, leases }: ContextRuntime, repositoryId: string, now: number, processes = runningProcesses): void {
+  const silent = rawSessions
+    .listOpen(repositoryId)
+    .filter((session) => isOfProgram(session) && !isGone(session))
+    .filter((session) => lastSeen(session) < now - SILENCE_MS && (rawSessions.markedAt(session.id, 'checked') ?? 0) < now - CHECK_AGAIN_MS);
+  if (silent.length === 0) return;
+  const running = processes();
+  for (const session of silent) {
+    const startedAt = running.get(session.hostPid ?? 0)?.startedAt;
+    if (startedAt === undefined || startedAt <= lastSeen(session) + SLACK_MS) {
+      rawSessions.mark(session.id, 'checked', now);
+      continue;
+    }
+    leases.release(repositoryId, session.id, now);
+    rawSessions.end(session.id, now);
+  }
 }
 
 /** The program may start its server and its hooks from two processes. Asked only when another one is at work here. */

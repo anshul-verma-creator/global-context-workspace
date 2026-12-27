@@ -210,10 +210,14 @@ export class SessionsStore {
 
   /** A killed server ends no session, so whoever looks next does, as with its leases. */
   endKilled(repositoryId: string, now: number): void {
-    const end = this.db.prepare("UPDATE sessions SET status = 'ended', ended_at = ? WHERE id = ? AND status != 'ended'");
     for (const { id, serverProcess } of this.listOpen(repositoryId)) {
-      if (serverProcess !== undefined && this.hasEnded(serverProcess)) end.run(now, id);
+      if (serverProcess !== undefined && this.hasEnded(serverProcess)) this.end(id, now);
     }
+  }
+
+  /** Somebody else noticed that it is over. Its last sign of life stays as it was. */
+  end(id: string, now: number): void {
+    this.db.prepare("UPDATE sessions SET status = 'ended', ended_at = ? WHERE id = ? AND status != 'ended'").run(now, id);
   }
 
   listByCapsule(capsuleId: string, status?: LocalSession['status']): LocalSession[] {

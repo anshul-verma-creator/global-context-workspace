@@ -5,9 +5,11 @@
 The first release. 🎉
 
 ```sh
-npm install -g https://github.com/anshul-verma-creator/global-context-workspace/releases/latest/download/context-workspace.tgz
+npm install -g context-workspace
 context setup
 ```
+
+Without npm: `npm install -g https://github.com/anshul-verma-creator/global-context-workspace/releases/latest/download/context-workspace.tgz`
 
 - 🔒 **One agent per file.** Claude Code, VS Code (Copilot agent), OpenCode and Antigravity reserve every file they change, by themselves. Cursor and Codex get the tools to do it.
 - 🧠 **One shared memory** for all agents of a project: tasks, plans, decisions, questions and handoffs.

@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://www.npmjs.com/package/context-workspace"><img src="https://img.shields.io/npm/v/context-workspace?logo=npm&logoColor=white&color=CB3837" alt="npm"></a>
   <a href="https://github.com/anshul-verma-creator/global-context-workspace/releases/latest"><img src="https://img.shields.io/github/v/release/anshul-verma-creator/global-context-workspace?label=release&color=2f8fbf" alt="Latest release"></a>
   <a href="https://github.com/anshul-verma-creator/global-context-workspace/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/anshul-verma-creator/global-context-workspace/ci.yml?branch=main&label=tests" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f8fbf" alt="MIT licence"></a>
@@ -51,7 +52,7 @@ Context Workspace gives all your AI coding agents one shared memory, and reserve
 You need [Node.js](https://nodejs.org) 22.14 or newer. Then two commands:
 
 ```sh
-npm install -g https://github.com/anshul-verma-creator/global-context-workspace/releases/latest/download/context-workspace.tgz
+npm install -g context-workspace
 context setup
 ```
 
@@ -163,7 +164,7 @@ A very small model can still ignore good advice, but it cannot get past a refusa
 | `context live` | Opens the live view of all projects |
 | `context status` | Who holds which file in this project |
 
-**Update:** run the two commands of the quick start again, and restart your editors.<br>
+**Update:** `npm install -g context-workspace@latest`, then `context setup`, and restart your editors.<br>
 **Remove:** `context setup --undo`, then `npm uninstall -g context-workspace`.
 
 ## 💬 Questions

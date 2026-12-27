@@ -11,7 +11,7 @@ The tool itself sends nothing anywhere. What your agents read from it goes to th
 ## The short way
 
 ```sh
-npm install -g https://github.com/anshul-verma-creator/global-context-workspace/releases/latest/download/context-workspace.tgz
+npm install -g context-workspace
 context setup
 ```
 

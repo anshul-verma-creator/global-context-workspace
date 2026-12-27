@@ -159,7 +159,7 @@ describe('setup', () => {
     given(FILES.cursor, '{}');
     for (const folder of ['.npm/_npx/1a2b', 'pnpm-cache/dlx/1a2b/node_modules/.pnpm/x', 'tmp/bunx-1000-context-workspace@latest', 'tmp/xfs-1a2b/dlx-77']) {
       const cliPath = `/u/${folder}/node_modules/context-workspace/dist/cli.js`;
-      expect(() => setup({ options: [], cliPath, place })).toThrow('npm install -g https://');
+      expect(() => setup({ options: [], cliPath, place })).toThrow('npm install -g context-workspace');
     }
     expect(text(FILES.cursor)).toBe('{}');
     expect(() => run('--all')).toThrow('setup takes nothing, or --undo');

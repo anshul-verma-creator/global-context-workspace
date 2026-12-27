@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EDIT_TOOLS } from './hooks/copilot.js';
+import { forShell } from './install-hooks.js';
 import type { InstallResult } from './install-hooks.js';
 
 const HOOKS = [
@@ -21,19 +22,19 @@ export function vscodeHooksFile(env: NodeJS.ProcessEnv, home: string): string {
  * VS Code refuses every edit when this hook fails, also when Node or this checkout is gone. The shell reports success
  * whatever happens, so a failure lets the edit through instead.
  */
-function commands(cliPath: string, command: string): { powershell: string; bash: string } {
+function commands(cliPath: string, node: string, command: string): { powershell: string; bash: string } {
   return {
     powershell: `node '${cliPath.replace(/'/g, "''")}' hook ${command}; exit 0`,
-    bash: `node '${cliPath.replace(/'/g, "'\\''")}' hook ${command}; exit 0`,
+    bash: `${forShell(node)} ${forShell(cliPath)} hook ${command}; exit 0`,
   };
 }
 
-export function installVscodeHooks(input: { file: string; cliPath: string }): InstallResult {
-  const { file, cliPath } = input;
+export function installVscodeHooks(input: { file: string; cliPath: string; node?: string }): InstallResult {
+  const { file, cliPath, node = 'node' } = input;
   const hooks = Object.fromEntries(
     HOOKS.map(({ event, command, matcher }) => [
       event,
-      [{ type: 'command', ...(matcher !== undefined ? { matcher } : {}), ...commands(cliPath, command), timeoutSec: TIMEOUT_S }],
+      [{ type: 'command', ...(matcher !== undefined ? { matcher } : {}), ...commands(cliPath, node, command), timeoutSec: TIMEOUT_S }],
     ]),
   );
   const next = `${JSON.stringify({ version: 1, hooks }, null, 2)}\n`;

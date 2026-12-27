@@ -1,0 +1,35 @@
+{
+  "name": "context-workspace",
+  "version": "0.1.0",
+  "description": "Shared memory and file reservations for AI coding agents on one computer: Claude Code, VS Code, Cursor, Codex, OpenCode and Antigravity",
+  "keywords": ["ai", "agents", "coding-agents", "mcp", "mcp-server", "claude-code", "copilot", "cursor", "codex", "opencode", "antigravity"],
+  "license": "MIT",
+  "author": "Anshul Verma",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anshul-verma-creator/global-context-workspace.git",
+    "directory": "packages/npm"
+  },
+  "bugs": "https://github.com/anshul-verma-creator/global-context-workspace/issues",
+  "homepage": "https://github.com/anshul-verma-creator/global-context-workspace/tree/main/packages/npm#readme",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "context": "dist/cli.js",
+    "context-workspace": "dist/cli.js"
+  },
+  "files": ["dist", "opencode", "web"],
+  "scripts": {
+    "bundle": "node build.mjs",
+    "prepack": "pnpm --dir ../.. build && node build.mjs",
+    "smoke": "node smoke.mjs"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

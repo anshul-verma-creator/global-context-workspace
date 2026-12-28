@@ -9,6 +9,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f8fbf" alt="MIT licence"></a>
   <img src="https://img.shields.io/badge/Node.js-22.14%2B-5FA04E?logo=nodedotjs&logoColor=white" alt="Node.js 22.14 or newer">
   <img src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-444444" alt="Windows, macOS and Linux">
+  <a href="https://www.tensorblock.co/mcp/servers/github-anshul-verma-creator-global-context-workspace-3f68d4d5"><img src="https://mcp-index.tensorblock.co/v1/servers/github-anshul-verma-creator-global-context-workspace-3f68d4d5/badge.svg" alt="Indexed on TensorBlock MCP Index" /></a>
 </p>
 
 <p align="center">

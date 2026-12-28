@@ -5,6 +5,7 @@
 Update with `npm install -g context-workspace@latest`, then `context setup`, and restart your editors.
 
 - 🛟 **No agent throws away another one's work with git.** `git stash`, `git checkout .`, `git restore`, `git reset --hard`, `git switch -f` and `git clean -f` are refused while they would take a changed file that another agent holds. Until now they went through and nobody was told. In Claude Code, VS Code, OpenCode and Antigravity. Thanks to the comment on LinkedIn that found it.
+- 🔌 **`npx -y context-workspace mcp`** starts the server, for editors and MCP directories that only know the name of the package.
 - 🐢 **Slow Windows PCs:** Antigravity's hook waits longer for Windows to name the program it runs in. When that took more than 8 seconds, it said nothing that time.
 
 ## 0.1.0

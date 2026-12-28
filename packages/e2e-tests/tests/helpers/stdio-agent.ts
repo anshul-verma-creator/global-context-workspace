@@ -15,6 +15,8 @@ export interface SpawnAgentOptions {
   user: string;
   clientName: string;
   env?: NodeJS.ProcessEnv;
+  /** What Node is given to start the server. Default: the server itself. */
+  started?: string[];
 }
 
 export interface CallResult {
@@ -59,7 +61,7 @@ export async function spawnAgent(opts: SpawnAgentOptions): Promise<StdioAgent> {
   }
   Object.assign(env, opts.env);
   const isAntigravity = opts.clientName.startsWith('antigravity');
-  const child = spawn(process.execPath, isAntigravity ? [ANTIGRAVITY, CLI] : [CLI], {
+  const child = spawn(process.execPath, isAntigravity ? [ANTIGRAVITY, CLI] : (opts.started ?? [CLI]), {
     cwd: opts.cwd,
     stdio: isAntigravity ? ['pipe', 'pipe', 'pipe', 'ipc'] : ['pipe', 'pipe', 'pipe'],
     windowsHide: true,

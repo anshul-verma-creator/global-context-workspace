@@ -10,6 +10,8 @@ const NEWS_MS = 15_000;
 /** OpenCode starts our server only after the first message, so the first question may come too early. */
 const TRIES = 4;
 const EDITS = ['apply_patch', 'edit', 'multiedit', 'patch', 'write'];
+/** Of all terminal commands only these can throw away what others are working on, so the rest does not wait. */
+const MAY_LOSE_WORK = /\bgit\b[\s\S]*\b(stash|checkout|restore|reset|clean|switch)\b/i;
 
 /**
  * Asks the `context` command. Without an answer in time OpenCode goes on as if this plugin were not there.
@@ -97,7 +99,7 @@ export const ContextWorkspace = async ({ directory }) => {
     /** @param {any} input @param {any} output */
     'tool.execute.before': async ({ tool, callID }, { args }) => {
       if (tool === 'bash') commands.set(callID, Date.now());
-      if (!EDITS.includes(tool)) return;
+      if (!EDITS.includes(tool) && !(tool === 'bash' && MAY_LOSE_WORK.test(String(args?.command ?? '')))) return;
       const { deny } = await about({ event: 'before', tool, args });
       if (deny !== undefined) throw new Error(deny);
     },

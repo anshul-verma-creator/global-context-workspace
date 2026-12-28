@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { EDIT_TOOLS } from './hooks/copilot.js';
+import { COMMAND_TOOLS, EDIT_TOOLS } from './hooks/copilot.js';
 import { forShell } from './install-hooks.js';
 import type { InstallResult } from './install-hooks.js';
 
 const HOOKS = [
-  { event: 'preToolUse', command: 'copilot-pre-tool-use', matcher: EDIT_TOOLS.join('|') },
+  { event: 'preToolUse', command: 'copilot-pre-tool-use', matcher: [...EDIT_TOOLS, ...COMMAND_TOOLS].join('|') },
   { event: 'sessionStart', command: 'copilot-session-start' },
   { event: 'userPromptSubmitted', command: 'copilot-turn-started' },
   { event: 'agentStop', command: 'copilot-turn-ended' },

@@ -1,4 +1,6 @@
+import { checkCommand } from '../command-check.js';
 import { checkEdits } from '../edit-check.js';
+import type { Refusal } from '../edit-check.js';
 import type { ClientProcess } from '../client-sessions.js';
 import { pluginOf } from '../plugin-name.js';
 import { recordPluginUse } from '../plugin-use.js';
@@ -26,16 +28,9 @@ function client(input: Json, env: NodeJS.ProcessEnv): { projectDir: string; me: 
   };
 }
 
-/** What to print for one edit. Empty means no opinion: `allow` would skip the user's own permission prompt. */
-export function preToolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
-  const input = parse(rawInput);
-  if (!isRecord(input['tool_input'])) throw new Error('the hook input has no tool_input');
-  const file = text(input['tool_input']['file_path']) ?? text(input['tool_input']['notebook_path']);
-  if (file === undefined) throw new Error('the hook input names no file');
-
-  const refused = checkEdits({ files: [file], ...client(input, env), env, now });
+/** Empty means no opinion: `allow` would skip the user's own permission prompt. */
+function answerTo(refused: Refusal | undefined): string {
   if (refused === undefined) return '';
-
   return JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
@@ -43,6 +38,25 @@ export function preToolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number
       permissionDecisionReason: refused.reason,
     },
   });
+}
+
+/** What to print before a terminal command. */
+export function shellCheck(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
+  const input = parse(rawInput);
+  const command = isRecord(input['tool_input']) ? text(input['tool_input']['command']) : undefined;
+  if (command === undefined) return '';
+  const { projectDir, me } = client(input, env);
+  return answerTo(checkCommand({ command, cwd: text(input['cwd']) ?? projectDir, me, env, now }));
+}
+
+/** What to print for one edit. */
+export function preToolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
+  const input = parse(rawInput);
+  if (!isRecord(input['tool_input'])) throw new Error('the hook input has no tool_input');
+  const file = text(input['tool_input']['file_path']) ?? text(input['tool_input']['notebook_path']);
+  if (file === undefined) throw new Error('the hook input names no file');
+
+  return answerTo(checkEdits({ files: [file], ...client(input, env), env, now }));
 }
 
 /** Notes which plugin a tool call belongs to. Runs in the background and never has anything to print. */

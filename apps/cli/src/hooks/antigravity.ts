@@ -4,7 +4,9 @@ import type { ContextRuntime } from '@context-workspace/runtime';
 import { hostOfChat } from '../antigravity-host.js';
 import { mySessions } from '../client-sessions.js';
 import type { ClientProcess } from '../client-sessions.js';
+import { checkCommand } from '../command-check.js';
 import { checkEdits, gitCheckoutOf } from '../edit-check.js';
+import type { Refusal } from '../edit-check.js';
 import { newsSince } from '../news.js';
 import { sessionSummary } from '../session-summary.js';
 import { recordShellChanges } from '../shell-changes.js';
@@ -107,8 +109,15 @@ async function turnStarted(input: Json, chat: string, who: Caller): Promise<stri
   return message === '' ? NOTHING : JSON.stringify({ injectSteps: [{ systemMessage: `[context-workspace]\n${message}` }] });
 }
 
+function answerTo(refused: Refusal | undefined): string {
+  return refused === undefined ? NO_OPINION : JSON.stringify({ decision: refused.kind === 'deny' ? 'deny' : 'force_ask', reason: refused.reason });
+}
+
 function beforeTool({ id, name, args }: ToolCall, folders: string[], hostPid: number, who: Caller): string {
   if (name === COMMAND_TOOL) {
+    const cwd = path.resolve(who.projectDir, text(args['Cwd']) ?? '.');
+    const refused = checkCommand({ command: text(args['CommandLine']) ?? '', cwd, me: { hostPid }, env: who.env, now: who.now });
+    if (refused !== undefined) return answerTo(refused);
     withSession(who, (sessions, session) => {
       sessions.mark(session, `command:${id}`, who.now);
     });
@@ -117,9 +126,7 @@ function beforeTool({ id, name, args }: ToolCall, folders: string[], hostPid: nu
   const file = text(args['Path']);
   if (!EDIT_TOOLS.includes(name) || file === undefined) return NO_OPINION;
   const target = path.resolve(who.projectDir, file);
-  const refused = checkEdits({ files: [target], ...callerFor(target, folders, hostPid, who) });
-  if (refused === undefined) return NO_OPINION;
-  return JSON.stringify({ decision: refused.kind === 'deny' ? 'deny' : 'force_ask', reason: refused.reason });
+  return answerTo(checkEdits({ files: [target], ...callerFor(target, folders, hostPid, who) }));
 }
 
 function afterCommand(input: Json, chat: string, folders: string[], hostPid: number, who: Caller): string {

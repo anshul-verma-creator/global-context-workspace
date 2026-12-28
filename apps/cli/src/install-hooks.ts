@@ -4,6 +4,8 @@ import path from 'node:path';
 /** What is installed. Without a matcher a hook runs for every way a session can start. */
 const HOOKS = [
   { event: 'PreToolUse', command: 'pre-tool-use', matcher: 'Edit|Write|NotebookEdit' },
+  // Before each command, but nearly all of them need only a look at their words.
+  { event: 'PreToolUse', command: 'shell-check', matcher: 'Bash|PowerShell' },
   // In the background: a tool call never waits for it.
   { event: 'PreToolUse', command: 'tool-use', matcher: '^(Skill|Agent|mcp__.+)$', async: true },
   { event: 'PostToolUse', command: 'shell-changes', matcher: 'Bash|PowerShell', async: true },

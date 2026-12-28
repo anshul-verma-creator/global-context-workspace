@@ -191,7 +191,7 @@ A very small model can still ignore good advice, but it cannot get past a refusa
 
 <details>
 <summary><b>What can it not do?</b></summary>
-<br>A file that a terminal command changes cannot be protected beforehand. In Claude Code, OpenCode and Antigravity it is reserved right afterwards, and the agent is told when somebody else holds it. And it works on one computer: agents on two computers do not see each other.
+<br>A file that a terminal command writes to cannot be protected beforehand. In Claude Code, OpenCode and Antigravity it is reserved right afterwards, and the agent is told when somebody else holds it. Git commands that throw changes away, such as `git stash` or `git reset --hard`, are refused beforehand while another agent holds one of the changed files. And it works on one computer: agents on two computers do not see each other.
 </details>
 
 <details>

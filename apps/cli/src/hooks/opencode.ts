@@ -1,12 +1,13 @@
 import path from 'node:path';
 import type { ClientProcess } from '../client-sessions.js';
+import { checkCommand } from '../command-check.js';
 import { checkEdits } from '../edit-check.js';
 import { newsSince } from '../news.js';
 import { sessionSummary } from '../session-summary.js';
 import { recordShellChanges } from '../shell-changes.js';
 import { recordTurn } from '../turn.js';
 import { HOW_IT_WORKS, editedFiles, isConnected } from './copilot.js';
-import { parse, text } from './input.js';
+import { isRecord, parse, text } from './input.js';
 
 /**
  * What our plugin in OpenCode asks (apps/cli/opencode/plugin.js). The plugin interface was checked against
@@ -31,12 +32,21 @@ interface Caller {
 }
 
 const EDIT_TOOLS = ['apply_patch', 'edit', 'multiedit', 'patch', 'write'];
+const COMMAND_TOOL = 'bash';
+
+/** A plugin cannot ask the developer, so the agent has to. */
+function beforeCommand(command: string, who: Caller): Answer {
+  const refused = checkCommand({ command, cwd: who.projectDir, ...who });
+  if (refused === undefined) return {};
+  if (refused.kind === 'deny') return { deny: refused.reason };
+  return { deny: `CONFIRM: ${refused.reason} Ask the developer, who can run the command in a terminal of their own.` };
+}
 
 function beforeTool(tool: string, args: unknown, who: Caller): Answer {
+  if (tool === COMMAND_TOOL) return beforeCommand((isRecord(args) ? text(args['command']) : undefined) ?? '', who);
   if (!EDIT_TOOLS.includes(tool)) return {};
   const refused = checkEdits({ files: editedFiles(args).map((file) => path.resolve(who.projectDir, file)), ...who });
   if (refused === undefined) return {};
-  // A plugin cannot ask the developer, so the agent has to.
   if (refused.kind === 'deny') return { deny: refused.reason };
   return { deny: `CONFIRM: ${refused.reason} Ask the developer. If they agree, call context_lease for this file with confirmed: true, then try again.` };
 }

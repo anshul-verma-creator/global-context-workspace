@@ -96,13 +96,15 @@ Before each `Edit`, `Write` or `NotebookEdit`:
 - Another agent holds the folder, or one function in the file: you are asked. With `claude -p` nobody can answer, so the edit is refused.
 - Otherwise your normal permission settings apply, and this session holds the file until 15 minutes after its last edit of it, or until the session ends.
 
-The third hook, `tool-use`, notes the name of each plugin, connector or skill a session uses, for the [live view](#watch-it-live). It keeps the name and the time for a day, not what was asked or answered. It runs in the background, so nothing waits for it.
+Before each terminal command, `shell-check` looks for git commands that throw away changes that are not committed: `git stash`, `git checkout` or `git restore` of files, `git reset --hard`, `git switch -f` and `git clean -f`. Such a command is refused as long as it would take a changed file that another agent holds in the same checkout, and Claude is told which file and whose it is. Your own changes, files nobody holds, and another worktree do not stop it. You can always run the command yourself in a terminal. It understands commands written out as such, not those inside a script or an alias. Other commands wait about a tenth of a second for it.
 
-After each terminal command (`Bash` or `PowerShell`), also when it failed, `shell-changes` finds the files that changed while it ran and lets the session hold them like edited ones. It runs in the background. It cannot stop the command: if another agent holds one of the files, Claude is told afterwards. In a git repository it looks at uncommitted files that are not ignored; elsewhere at the first 5000 files, without dependency and build folders. It claims the 20 newest at most. It misses deleted files, and what a command left running in the background changes later. If you or another agent without a lease change a file in the same folder while the command runs, the command gets the credit.
+The hook `tool-use` notes the name of each plugin, connector or skill a session uses, for the [live view](#watch-it-live). It keeps the name and the time for a day, not what was asked or answered. It runs in the background, so nothing waits for it.
+
+After each terminal command (`Bash` or `PowerShell`), also when it failed, `shell-changes` finds the files that changed while it ran and lets the session hold them like edited ones. It runs in the background. It cannot undo what the command did: if another agent holds one of the files, Claude is told afterwards. In a git repository it looks at uncommitted files that are not ignored; elsewhere at the first 5000 files, without dependency and build folders. It claims the 20 newest at most. It misses deleted files, and what a command left running in the background changes later. If you or another agent without a lease change a file in the same folder while the command runs, the command gets the credit.
 
 The `turn` hook notes when you send a message and when Claude has answered, so that the live view can leave out idle sessions. It also keeps the first line of your request that says something, at most 200 characters, so that other agents hear what this one is building. Keys, tokens and passwords it recognises are taken out. The line stays in the store on your computer. It runs in the background when you send a message. The end of an answer waits for it, about half a second, because it can make Claude go on (see [When two agents changed the same files](#when-two-agents-changed-the-same-files)).
 
-The edit check needs the MCP server above: it is how a session is recognised. If the check cannot do its job, the edit goes ahead and you see a message that it was not checked. Each edit takes about half a second longer. Files changed by terminal commands are not checked beforehand.
+The edit check needs the MCP server above: it is how a session is recognised. If the check cannot do its job, the edit goes ahead and you see a message that it was not checked. Each edit takes about half a second longer. Files that a terminal command writes to are not checked beforehand.
 
 If you set `CONTEXT_HOME`, `CONTEXT_DB_PATH` or `CONTEXT_REPOSITORY_ID` for the MCP server, the hooks need the same values, and they do not see the server's own `env` block. Set them where both see them: in your shell, or under `env` in Claude Code's `settings.json`.
 
@@ -198,6 +200,7 @@ It writes one file, `~/.config/opencode/plugins/context-workspace.js` (under `XD
 - With every message the model is told who else is at work and on what, and what is recorded about the project. News of other agents is added below the result of a tool, at most every 15 seconds.
 - The other agents are told the first line of what you asked, as described for the `turn` hook above.
 - Files that a terminal command changed are held like edited ones, and the model is told when another agent holds one of them.
+- Git commands that would throw away what another agent is changing are refused, as described for `shell-check` above.
 
 If Node, this checkout or the store is missing or broken, OpenCode works as if the plugin were not there. All chats of one OpenCode count as one agent, so they do not block each other. It is written for the plugins of OpenCode 1; version 2 has others.
 
@@ -228,10 +231,11 @@ node /ABSOLUTE/PATH/TO/apps/cli/dist/cli.js install-hooks --vscode
 It writes `~/.copilot/hooks/context-workspace.json` (under `COPILOT_HOME` if you set it) and touches no other file. Start a new chat afterwards. Delete that file to undo it. From then on:
 
 - Before the agent changes files, an edit of a file that another agent holds is refused, and the agent is told who holds it. A patch for several files is refused as a whole. Otherwise the chat holds the files, as in Claude Code. Two chats in one window count as two agents.
+- Git commands that would throw away what another agent is changing are refused, as described for `shell-check` above.
 - A new chat is told that others may be at work here, what they are doing, and what the tools are for.
 - The live view and the other agents know when a chat is active, and the first line of what you asked, as described for the `turn` hook above.
 
-VS Code refuses every edit when such a hook fails. These are started so that they never report a failure: if Node, this checkout or the store is missing or broken, the edit goes ahead unchecked, without a message. Each edit, message and answer takes about half a second longer. Files changed by terminal commands are neither checked nor held, unlike in Claude Code. It works for the Copilot agent, not for the "Local", Claude or Codex choices in VS Code.
+VS Code refuses every edit when such a hook fails. These are started so that they never report a failure: if Node, this checkout or the store is missing or broken, the edit goes ahead unchecked, without a message. Each edit, message and answer takes about half a second longer. Files that other terminal commands change are neither checked nor held, unlike in Claude Code. It works for the Copilot agent, not for the "Local", Claude or Codex choices in VS Code.
 
 Documentation used: https://code.visualstudio.com/docs/agent-customization/hooks and https://docs.github.com/en/copilot/reference/hooks-reference (checked 2026-12-24), and https://code.visualstudio.com/docs/agents/reference/mcp-configuration (checked 2026-11-28). The last page says the "Local harness" is deprecated and will be removed in February 2027, and points newer setups to the Copilot harness, which uses an `mcpServers` format. If your VS Code build uses the Copilot harness, follow the linked page for the key name; the command and arguments stay the same.
 
@@ -264,6 +268,7 @@ It adds one entry, `context-workspace`, to `~/.gemini/config/hooks.json`, which 
 - With the first message of a chat the model is told who else is at work and what is recorded about the project, and with later messages and after terminal commands what is new since then.
 - The other agents are told the first line of what you asked, as described for the `turn` hook above, and Antigravity appears in the live view with your first message.
 - Files that a terminal command changed are held like edited ones.
+- Git commands that would throw away what another agent is changing are refused, as described for `shell-check` above.
 - Its session lasts as long as the program runs, also when you switch the server above off and on. The app, the IDE and the command line count as different agents when they run at the same time.
 
 If Node, this checkout or the store is missing or broken, Antigravity works as if the hooks were not there. An edit and a command take about half a second longer, and a message about two seconds on Windows. This works for chats in a project, in every project folder of the window, and creates the shared store when there is none.

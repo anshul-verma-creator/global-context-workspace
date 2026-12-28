@@ -96,6 +96,15 @@ describe('OpenCode plugin', { timeout: 30_000 }, () => {
     expect(questions().map((question) => question['prompt'])).toEqual(Array(4).fill('Build the screens'));
   });
 
+  it('asks before a terminal command only when git may throw something away', async () => {
+    const hooks = await plugin('{"deny":"BLOCKED: bob holds a.ts"}');
+    const run = (command: string): Promise<void> => hooks['tool.execute.before']({ tool: 'bash', sessionID: 'a', callID: '1' }, { args: { command } });
+    await run('npm test');
+    await run('git status');
+    await expect(run('git add . && git stash')).rejects.toThrow('BLOCKED: bob holds a.ts');
+    expect(questions()).toEqual([expect.objectContaining({ event: 'before', tool: 'bash', args: { command: 'git add . && git stash' } })]);
+  });
+
   it('does not take the request of a helper chat for a new task', async () => {
     const hooks = await plugin('{"connected":true}');
     await hooks.event({ event: { type: 'session.created', properties: { info: { id: 'helper', parentID: 'a' } } } }, {});

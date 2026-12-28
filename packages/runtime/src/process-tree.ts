@@ -19,6 +19,9 @@ function ageOf(text: string): number | undefined {
   return minutes === undefined ? undefined : ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
 }
 
+/** The first question after a start can take Windows long. Editors stop a hook of ours after 15 seconds. */
+const PATIENCE_MS = 12_000;
+
 /** Every running process by its number. Takes about a second on Windows. Empty when the system does not say. */
 export function runningProcesses(): Map<number, ProcessInfo> {
   const [program, args] =
@@ -26,7 +29,7 @@ export function runningProcesses(): Map<number, ProcessInfo> {
       ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_QUERY]]
       : ['ps', ['-A', '-o', 'pid=,ppid=,etime=,comm=']];
   try {
-    const out = execFileSync(program, args, { encoding: 'utf8', timeout: 8000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = execFileSync(program, args, { encoding: 'utf8', timeout: PATIENCE_MS, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     const now = Date.now();
     return new Map(
       out.split('\n').flatMap((line) => {

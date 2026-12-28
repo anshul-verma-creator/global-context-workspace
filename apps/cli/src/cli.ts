@@ -26,6 +26,8 @@ For a single editor, and for what the editors run themselves:
                              --opencode for OpenCode, in every folder;
                              --antigravity for Antigravity, in every folder
   hook pre-tool-use          check an edit; run by Claude Code, which passes JSON on stdin
+  hook shell-check           refuse git commands that would throw away what another agent is changing;
+                             also run by Claude Code
   hook session-start         print the shared context for a new session; also run by Claude Code
   hook tool-use              note which plugin a session uses, for the live view; also run by Claude Code
   hook shell-changes         hold the files a terminal command changed; also run by Claude Code
@@ -38,6 +40,7 @@ For a single editor, and for what the editors run themselves:
 /** Per hook event: its function in hooks/claude-code.ts, and what a failure meant for the user. */
 const CLAUDE_HOOKS = {
   'pre-tool-use': { run: 'preToolUse', failure: "this edit was not checked against other agents' leases" },
+  'shell-check': { run: 'shellCheck', failure: "this command was not checked against other agents' work" },
   'session-start': { run: 'sessionStart', failure: 'this session started without the shared context' },
   // Only a picture misses it, so nobody is told.
   'tool-use': { run: 'toolUse', failure: undefined },
@@ -60,6 +63,12 @@ async function forOneQuestion<T>(load: () => Promise<T>): Promise<T> {
   return load();
 }
 
+/** Of all terminal commands only a few git commands need more than a look at their words, which takes no time. */
+async function isHarmless(command: unknown): Promise<boolean> {
+  const { MAY_LOSE_WORK } = await import('./git-losses.js');
+  return typeof command !== 'string' || !MAY_LOSE_WORK.test(command);
+}
+
 /**
  * Never blocks an edit or a session because of its own failure. The modules are loaded inside the
  * `try` so that this also covers a missing build or a native module that does not load.
@@ -69,8 +78,10 @@ async function hook(event: string | undefined): Promise<void> {
   const { run, failure } = CLAUDE_HOOKS[event as keyof typeof CLAUDE_HOOKS];
   try {
     const { readFileSync } = await import('node:fs');
+    const input = readFileSync(0, 'utf8');
+    if (run === 'shellCheck' && (await isHarmless((JSON.parse(input) as { tool_input?: { command?: unknown } }).tool_input?.command))) return;
     const hooks = await forOneQuestion(() => import('./hooks/claude-code.js'));
-    process.stdout.write(await hooks[run](readFileSync(0, 'utf8'), process.env, Date.now()));
+    process.stdout.write(await hooks[run](input, process.env, Date.now()));
   } catch (err) {
     if (failure === undefined) return;
     const message = `context-workspace: ${failure}: ${String(err)}`;
@@ -83,8 +94,13 @@ async function hook(event: string | undefined): Promise<void> {
 async function copilotHook(event: keyof typeof COPILOT_HOOKS): Promise<void> {
   try {
     const { readFileSync } = await import('node:fs');
+    const input = readFileSync(0, 'utf8');
+    if (event === 'copilot-pre-tool-use') {
+      const { toolName, toolArgs } = JSON.parse(input) as { toolName?: string; toolArgs?: { command?: unknown } };
+      if ((toolName === 'bash' || toolName === 'powershell') && (await isHarmless(toolArgs?.command))) return;
+    }
     const hooks = await forOneQuestion(() => import('./hooks/copilot.js'));
-    process.stdout.write(await hooks[COPILOT_HOOKS[event]](readFileSync(0, 'utf8'), process.env, Date.now()));
+    process.stdout.write(await hooks[COPILOT_HOOKS[event]](input, process.env, Date.now()));
   } catch (err) {
     process.stderr.write(`context-workspace: ${event} failed: ${String(err)}\n`);
   }

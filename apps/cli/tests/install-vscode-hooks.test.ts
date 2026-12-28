@@ -49,9 +49,9 @@ describe('installVscodeHooks', () => {
     expect(vscodeHooksFile({ COPILOT_HOME: home }, '/elsewhere')).toBe(path.join(home, 'hooks', 'context-workspace.json'));
   });
 
-  it('checks only tools that change files', () => {
+  it('checks only tools that change files or run a command', () => {
     const { preToolUse } = installed('/a/cli.js');
-    expect(preToolUse?.map((entry) => entry.matcher)).toEqual(['apply_patch|create|edit|str_replace_editor']);
+    expect(preToolUse?.map((entry) => entry.matcher)).toEqual(['apply_patch|create|edit|str_replace_editor|bash|powershell']);
   });
 
   it('passes on what the hook answers', () => {

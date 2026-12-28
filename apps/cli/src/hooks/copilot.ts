@@ -2,7 +2,9 @@ import path from 'node:path';
 import { openExistingRepoStore, resolveRepoIdentity } from '@context-workspace/runtime';
 import { mySessions } from '../client-sessions.js';
 import type { ClientProcess } from '../client-sessions.js';
+import { checkCommand } from '../command-check.js';
 import { checkEdits } from '../edit-check.js';
+import type { Refusal } from '../edit-check.js';
 import { sessionSummary } from '../session-summary.js';
 import { recordTurn } from '../turn.js';
 import { isRecord, parse, text } from './input.js';
@@ -15,6 +17,8 @@ import type { Json } from './input.js';
 
 /** The tools that change files. */
 export const EDIT_TOOLS = ['apply_patch', 'create', 'edit', 'str_replace_editor'];
+/** Those that run a command in a terminal. */
+export const COMMAND_TOOLS = ['bash', 'powershell'];
 
 /** VS Code does not pass on the instructions of an MCP server, and lists its tools by name only. */
 export const HOW_IT_WORKS =
@@ -45,13 +49,22 @@ export function editedFiles(toolArgs: unknown): string[] {
   return file === undefined ? [] : [file];
 }
 
-/** What to print for one edit. Empty means no opinion, so VS Code asks for permission as usual. */
-export function preToolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
-  const input = parse(rawInput);
-  if (!EDIT_TOOLS.includes(text(input['toolName']) ?? '')) return '';
+function refusalOf(input: Json, env: NodeJS.ProcessEnv, now: number): Refusal | undefined {
+  const tool = text(input['toolName']) ?? '';
+  const args = input['toolArgs'];
   const who = client(input, env);
-  const files = editedFiles(input['toolArgs']).map((file) => path.resolve(text(input['cwd']) ?? who.projectDir, file));
-  const refused = checkEdits({ files, ...who, env, now });
+  const cwd = text(input['cwd']) ?? who.projectDir;
+  if (COMMAND_TOOLS.includes(tool)) {
+    const command = isRecord(args) ? text(args['command']) : undefined;
+    return command === undefined ? undefined : checkCommand({ command, cwd, me: who.me, env, now });
+  }
+  if (!EDIT_TOOLS.includes(tool)) return undefined;
+  return checkEdits({ files: editedFiles(args).map((file) => path.resolve(cwd, file)), ...who, env, now });
+}
+
+/** What to print before an edit or a terminal command. Empty means no opinion, so VS Code asks for permission as usual. */
+export function preToolUse(rawInput: string, env: NodeJS.ProcessEnv, now: number): string {
+  const refused = refusalOf(parse(rawInput), env, now);
   return refused === undefined ? '' : JSON.stringify({ permissionDecision: refused.kind, permissionDecisionReason: refused.reason });
 }
 

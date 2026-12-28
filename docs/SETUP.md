@@ -272,7 +272,7 @@ Documentation used: https://antigravity.google/docs/hooks (checked 2026-12-27) a
 
 ### Other clients
 
-Any client that can launch a stdio MCP server works: command `node`, one argument, the absolute path to `cli.js`. Use the client's own documentation for where the entry goes. To set an environment variable for the server, use the client's `env` setting for that server (a JSON object of names and values in the formats above; a `[mcp_servers.context-workspace.env]` table in Codex TOML).
+Any client that can launch a stdio MCP server works: command `npx`, arguments `-y context-workspace mcp` (from 0.1.1 on), or from a checkout command `node`, one argument, the absolute path to `cli.js`. This gives the agent the shared memory and the tools to reserve a file; only the editors that `context setup` connects with hooks have their files reserved by themselves. Use the client's own documentation for where the entry goes. To set an environment variable for the server, use the client's `env` setting for that server (a JSON object of names and values in the formats above; a `[mcp_servers.context-workspace.env]` table in Codex TOML).
 
 ## When an agent stops midway
 

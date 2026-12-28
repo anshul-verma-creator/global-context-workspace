@@ -1,6 +1,7 @@
 {
   "name": "context-workspace",
   "version": "0.1.0",
+  "mcpName": "io.github.anshul-verma-creator/context-workspace",
   "description": "Shared memory and file reservations for AI coding agents on one computer: Claude Code, VS Code, Cursor, Codex, OpenCode and Antigravity",
   "keywords": ["ai", "agents", "coding-agents", "mcp", "mcp-server", "claude-code", "copilot", "cursor", "codex", "opencode", "antigravity"],
   "license": "MIT",

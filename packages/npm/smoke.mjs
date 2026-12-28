@@ -32,7 +32,20 @@ const run = (...args) => {
 };
 const read = (file) => JSON.parse(fs.readFileSync(path.join(home, file), 'utf8'));
 
-assert.equal(run('version').trim(), JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8')).version);
+const made = JSON.parse(fs.readFileSync(path.join(here, 'package.json'), 'utf8'));
+assert.equal(run('version').trim(), made.version);
+
+// The registry of MCP servers compares these with the package, and starts it by its name.
+const listed = JSON.parse(fs.readFileSync(path.resolve(here, '../../server.json'), 'utf8'));
+assert.deepEqual([listed.name, listed.version, listed.packages[0].identifier, listed.packages[0].version], [made.mcpName, made.version, made.name, made.version]);
+const started = spawnSync(quoted(context), listed.packages[0].packageArguments.map(({ value }) => value), {
+  cwd: shop,
+  env,
+  encoding: 'utf8',
+  shell: isWindows,
+  input: '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n',
+});
+assert.equal(JSON.parse(started.stdout).result.tools.length, 11, started.stderr);
 
 for (const folder of ['.claude', '.cursor', '.codex', '.gemini/config', '.config/opencode']) fs.mkdirSync(path.join(home, folder), { recursive: true });
 const before = '{"mcpServers":{"mine":{"command":"mine"}}}';

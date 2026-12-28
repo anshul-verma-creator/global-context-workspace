@@ -31,7 +31,7 @@ The first idea of this project also had a server for several computers. It was n
 
 ## Releases
 
-Raise the version in `packages/npm/package.json`, describe it in [CHANGELOG.md](CHANGELOG.md), and push a tag with the same number, such as `v0.1.1`. GitHub builds the package, tries it, and publishes it as a release.
+Raise the version in `packages/npm/package.json` and, twice, in `server.json` (the entry in the [MCP registry](https://registry.modelcontextprotocol.io)), describe it in [CHANGELOG.md](CHANGELOG.md), and push a tag with the same number, such as `v0.1.1`. GitHub builds the package, tries it, and publishes it as a release.
 
 ## Rules
 

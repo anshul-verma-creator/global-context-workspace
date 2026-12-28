@@ -14,6 +14,7 @@ const USAGE = `Usage: context <command>
   live [--port <number>]     show every project agents work in, live, in a browser
   status                     agents, leases and intents in this repository
   version                    print the version
+  mcp                        be the server that gives an agent the tools; for editors that start it by name
 
 For a single editor, and for what the editors run themselves:
   install-hooks [--local | --user | --vscode | --opencode | --antigravity]
@@ -158,6 +159,14 @@ async function live(options: string[]): Promise<void> {
   process.stdout.write(`Live view: ${url}\nPress Ctrl+C to stop.\n`);
 }
 
+/** The same server that `setup` enters, for whoever knows only the name of the package: `npx -y context-workspace mcp`. */
+async function serve(): Promise<void> {
+  const { pathToFileURL } = await import('node:url');
+  const { serverPathOf } = await import('./setup/setup.js');
+  const server = (await import(pathToFileURL(serverPathOf(await ownPath())).href)) as { main(): void };
+  server.main();
+}
+
 async function install(options: string[]): Promise<void> {
   const { homedir } = await import('node:os');
   const { resolveRepoIdentity } = await import('@context-workspace/runtime');
@@ -221,6 +230,9 @@ async function main(args: string[]): Promise<void> {
       return;
     case 'live':
       await live(args.slice(1));
+      return;
+    case 'mcp':
+      await serve();
       return;
     case 'install-hooks':
       await install(args.slice(1));

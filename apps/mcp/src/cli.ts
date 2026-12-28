@@ -15,7 +15,8 @@ import { isProjectFolder } from '@context-workspace/runtime';
 import { LocalMcpServer } from './local-mcp-server.js';
 import { openLocalAgentContext } from './local-agent-context.js';
 
-function main(): void {
+/** Speaks on stdin and stdout until the client is gone. */
+export function main(): void {
   const server = new LocalMcpServer(
     (clientName, projectDir) =>
       openLocalAgentContext({
